@@ -91,6 +91,9 @@
                                     <a href="{% url 'mimir:fechamentoPsicometricoUnificada' prova.id %}" class="btn btn-primary btn-sm me-1" title="Correção Final Psicométrica (Ponto-Bisserial / ENADE)">
                                         <i class="fas fa-calculator"></i>
                                     </a>
+                                    <a href="{% url 'mimir:dashboardCoordenacaoUnificada' prova.id %}" class="btn btn-dark btn-sm me-1" title="Dashboard da Coordenação de Curso (Diagnóstico e Melhorias)">
+                                        <i class="fas fa-sitemap"></i>
+                                    </a>
                                     <a href="{% url 'mimir:criarAplicacaoProva' prova.id %}" class="btn btn-outline-info btn-sm" title="Aplicar Prova Online a uma Turma">
                                         <i class="fas fa-paper-plane"></i>
                                     </a>
