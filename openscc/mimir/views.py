@@ -4221,6 +4221,9 @@ from .avaliacao_unificada import (
     calcular_diagnostico_prova_aluno_unificada,
     calcular_fechamento_psicometrico_unificada,
     obter_explicacao_nota_unificada_aluno,
+    calcular_analytics_coordenacao_unificada,
+    gerar_parecer_ia_coordenacao_unificada,
+    _classificar_conceito_faixa_enade,
     garantir_tipos_pergunta_unificada,
     garantir_assunto_auxiliar,
     is_pergunta_objetiva,
@@ -5425,6 +5428,132 @@ def fechamentoPsicometricoUnificada(request, prova_id):
         'fechamento': fechamento,
     }
     return render(request, 'mimir/fechamentoPsicometricoUnificada.html', context)
+
+
+@login_required(login_url='/login')
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def dashboardCoordenacaoUnificada(request, prova_id=None):
+    """
+    Dashboard Estratégico da Coordenação de Curso / NDE para análise dos resultados
+    da Avaliação Unificada e proposição de melhorias pedagógicas e curriculares no curso:
+      - Permite selecionar qualquer avaliação ou visualizar o comparativo entre edições
+      - Exibe Conceito Faixa ENADE (1 a 5), desempenho por componente (FG vs CE, Objetivas vs Discursivas)
+      - Exibe Matriz de Gargalos por Disciplina, Auditoria de Distratores, Percepção do Aluno (Parte V)
+      - Gera e salva o Plano de Ação e Melhorias do Curso (com assistência de IA para o NDE)
+    """
+    q_prova_id = prova_id or request.GET.get('prova_id')
+
+    # Lista todas as provas (priorizando as Unificadas e as que possuem correções registradas)
+    todas_provas_qs = Prova.objects.all().select_related('assunto', 'user').order_by('-dataCriacao', '-id')
+    provas_catalogo = []
+    provas_unificadas_comparativo = []
+
+    for p_item in todas_provas_qs:
+        qtd_corrigidas = ProvaAluno.objects.filter(
+            aplicacao_prova__prova=p_item,
+            status__in=['corrigida', 'concluida']
+        ).count()
+        is_unif = p_item.is_unificada
+        if is_unif or qtd_corrigidas > 0 or (q_prova_id and str(p_item.id) == str(q_prova_id)):
+            info_cat = {
+                'prova': p_item,
+                'id': p_item.id,
+                'titulo': p_item.titulo,
+                'modulo_nome': p_item.unificada_meta.get('modulo_nome') or (p_item.assunto.nome if p_item.assunto_id else 'Geral'),
+                'is_unificada': is_unif,
+                'qtd_corrigidas': qtd_corrigidas,
+                'data_criacao': p_item.dataCriacao,
+            }
+            provas_catalogo.append(info_cat)
+
+    # Ordena priorizando avaliações com alunos corrigidos e unificadas
+    provas_catalogo.sort(key=lambda x: (x['qtd_corrigidas'] > 0, x['is_unificada'], x['id']), reverse=True)
+
+    prova_selecionada = None
+    if q_prova_id and str(q_prova_id).isdigit():
+        prova_selecionada = Prova.objects.filter(id=int(q_prova_id)).first()
+    if not prova_selecionada and provas_catalogo:
+        prova_selecionada = provas_catalogo[0]['prova']
+
+    # Salvar Plano de Ação e Melhorias da Coordenação (POST)
+    if request.method == 'POST' and prova_selecionada:
+        acao_post = (request.POST.get('acao') or '').strip()
+        if acao_post == 'salvar_plano_melhorias_coordenacao':
+            descricao_humana, meta = extrair_meta_unificada(prova_selecionada.descricao)
+            meta = meta or {}
+            parecer_geral = (request.POST.get('parecer_geral') or '').strip()
+            acoes_json_raw = (request.POST.get('acoes_json') or '[]').strip()
+            try:
+                acoes_list = json.loads(acoes_json_raw)
+                if not isinstance(acoes_list, list):
+                    acoes_list = []
+            except Exception:
+                acoes_list = []
+
+            meta['plano_melhorias_coordenacao'] = {
+                'parecer_geral': parecer_geral,
+                'acoes': acoes_list,
+                'atualizado_em': timezone.now().strftime('%d/%m/%Y às %H:%M'),
+                'autor_nome': request.user.get_full_name() or request.user.username,
+            }
+            prova_selecionada.descricao = empacotar_meta_unificada(descricao_humana, meta)
+            prova_selecionada.save(update_fields=['descricao'])
+            messages.success(
+                request,
+                'Plano de Ação e Melhorias do Curso salvo com sucesso nos registros da Avaliação Unificada!'
+            )
+            return redirect('mimir:dashboardCoordenacaoUnificada', prova_id=prova_selecionada.id)
+
+    analytics = None
+    if prova_selecionada:
+        analytics = calcular_analytics_coordenacao_unificada(prova_selecionada)
+
+    # Resumo comparativo rápido entre as avaliações disponíveis com alunos corrigidos
+    for item_c in provas_catalogo[:8]:
+        if item_c['qtd_corrigidas'] > 0:
+            fech_c = calcular_fechamento_psicometrico_unificada(item_c['prova'], aplicar_notas=False)
+            conceito_c = _classificar_conceito_faixa_enade(fech_c['media_turma_nt_ger'])
+            provas_unificadas_comparativo.append({
+                **item_c,
+                'media_nt_fg': fech_c['media_turma_nt_fg'],
+                'media_nt_ce': fech_c['media_turma_nt_ce'],
+                'media_nt_ger': fech_c['media_turma_nt_ger'],
+                'media_nt_ger_10': fech_c['media_turma_nt_ger_10'],
+                'v_fg': fech_c['v_fg'],
+                'total_fg_obj': fech_c['total_fg_obj'],
+                'v_ce': fech_c['v_ce'],
+                'total_ce_obj': fech_c['total_ce_obj'],
+                'conceito': conceito_c,
+            })
+
+    context = {
+        'prova': prova_selecionada,
+        'provas_catalogo': provas_catalogo,
+        'provas_unificadas_comparativo': provas_unificadas_comparativo,
+        'analytics': analytics,
+        'acoes_iniciais_json': json.dumps(
+            analytics['plano_melhorias']['acoes'] if analytics else [],
+            ensure_ascii=False
+        ),
+    }
+    return render(request, 'mimir/dashboardCoordenacaoUnificada.html', context)
+
+
+@login_required(login_url='/login')
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+@require_POST
+def gerarParecerCoordenacaoUnificadaAjax(request, prova_id):
+    """
+    Endpoint AJAX que aciona o Copiloto IA da Coordenação / NDE para redigir
+    o Parecer Pedagógico e sugerir ações concretas de melhoria do curso com base
+    nas estatísticas da Avaliação Unificada.
+    """
+    prova = get_object_or_404(Prova, id=prova_id)
+    analytics = calcular_analytics_coordenacao_unificada(prova)
+    resultado = gerar_parecer_ia_coordenacao_unificada(prova, analytics, user=request.user)
+    return JsonResponse(resultado)
 
 
 @login_required

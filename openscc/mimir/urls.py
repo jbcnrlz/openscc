@@ -151,7 +151,10 @@ urlpatterns = [
      path('pdi/projeto/<int:projeto_id>/analise-preditiva/', views.analisePreditivaProjeto, name='analisePreditivaProjeto'),
      path('pbl/parte/historico/<int:historico_id>/restaurar/', views.restaurarVersaoParte, name='restaurarVersaoParte'),
      path('pergunta/<int:pergunta_id>/feedback/solicitar/', views.solicitarFeedbackPerguntaDireto, name='solicitarFeedbackPerguntaDireto'),
-     # Avaliação Unificada de Módulo (Criação, Gestão de Assuntos/Cotas, Impressão OMR/Foto e Correção por Foto)
+     # Avaliação Unificada de Módulo (Criação, Gestão de Assuntos/Cotas, Impressão OMR/Foto, Correção e Dashboard da Coordenação)
+     path('avaliacao-unificada/coordenacao/', views.dashboardCoordenacaoUnificada, name='dashboardCoordenacaoUnificadaGeral'),
+     path('avaliacao-unificada/<int:prova_id>/coordenacao/', views.dashboardCoordenacaoUnificada, name='dashboardCoordenacaoUnificada'),
+     path('avaliacao-unificada/<int:prova_id>/coordenacao/gerar-parecer-ia-ajax/', views.gerarParecerCoordenacaoUnificadaAjax, name='gerarParecerCoordenacaoUnificadaAjax'),
      path('avaliacao-unificada/criar/', views.criarAvaliacaoUnificada, name='criarAvaliacaoUnificada'),
      path('avaliacao-unificada/<int:prova_id>/gerenciar/', views.gerenciarAvaliacaoUnificada, name='gerenciarAvaliacaoUnificada'),
      path('avaliacao-unificada/<int:prova_id>/buscar-banco-ajax/', views.buscarPerguntasBancoUnificadaAjax, name='buscarPerguntasBancoUnificadaAjax'),

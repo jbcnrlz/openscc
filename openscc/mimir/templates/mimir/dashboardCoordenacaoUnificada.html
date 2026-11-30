@@ -1,0 +1,1053 @@
+{% extends "mimirBase.html" %}
+
+{% block mainContent %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+<style>
+    .math-var {
+        font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+        font-style: italic;
+        font-weight: 600;
+    }
+    .math-var sub, .math-var sup {
+        font-style: normal;
+        font-weight: 700;
+        font-size: 0.74em;
+    }
+    .math-bar {
+        text-decoration: overline;
+        display: inline-block;
+        line-height: 1.05;
+    }
+    .conceito-badge-circle {
+        width: 68px;
+        height: 68px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        font-weight: 800;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    }
+    .distrator-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        border: 1px solid #dee2e6;
+    }
+    @media print {
+        .no-print { display: none !important; }
+        .card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; break-inside: avoid; }
+    }
+</style>
+
+<div class="container-fluid px-4 py-4">
+    <!-- ================================================================== -->
+    <!-- CABEÇALHO EXECUTIVO E SELETOR DE AVALIAÇÃO UNIFICADA               -->
+    <!-- ================================================================== -->
+    <div class="card border-0 shadow-sm mb-4 bg-white">
+        <div class="card-body p-4">
+            <div class="row align-items-center g-3">
+                <div class="col-lg-7">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <span class="badge bg-dark px-3 py-1">
+                            <i class="fas fa-sitemap me-1"></i> Dashboard da Coordenação de Curso &amp; NDE
+                        </span>
+                        <span class="badge bg-primary px-3 py-1">
+                            <i class="fas fa-chart-pie me-1"></i> Inteligência Pedagógica ENADE
+                        </span>
+                        {% if prova %}
+                        <span class="badge bg-info text-dark px-3 py-1">
+                            <i class="fas fa-cubes me-1"></i> {{ analytics.estrutura.modulo_nome }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    <h2 class="fw-bold text-dark mb-1">
+                        {% if prova %}
+                            {{ prova.titulo }}
+                        {% else %}
+                            Painel Analítico de Avaliações Unificadas do Curso
+                        {% endif %}
+                    </h2>
+                    <p class="text-muted small mb-0">
+                        Diagnóstico de desempenho por disciplina, auditoria de distratores e erros conceituais, qualidade psicométrica dos itens (<span class="math-var">r<sub>pb</sub></span>), percepção discente e plano de ação para melhoria contínua do curso.
+                    </p>
+                </div>
+
+                <div class="col-lg-5 no-print">
+                    <div class="p-3 rounded-3 bg-light border">
+                        <label class="form-label small fw-bold text-uppercase text-secondary mb-1">
+                            <i class="fas fa-filter text-primary me-1"></i> Selecionar Avaliação Unificada Analisada:
+                        </label>
+                        <div class="d-flex gap-2">
+                            <select class="form-select form-select-sm fw-semibold"
+                                    onchange="if(this.value) window.location.href='{% url 'mimir:dashboardCoordenacaoUnificadaGeral' %}?prova_id=' + this.value;">
+                                {% for pc in provas_catalogo %}
+                                <option value="{{ pc.id }}" {% if prova and pc.id == prova.id %}selected{% endif %}>
+                                    {{ pc.titulo }} ({{ pc.modulo_nome }} • {{ pc.qtd_corrigidas }} aluno(s) corrigido(s))
+                                </option>
+                                {% empty %}
+                                <option value="">Nenhuma avaliação cadastrada</option>
+                                {% endfor %}
+                            </select>
+                            <button type="button" class="btn btn-sm btn-outline-dark text-nowrap" onclick="window.print()">
+                                <i class="fas fa-print me-1"></i> Imprimir Relatório
+                            </button>
+                        </div>
+                        {% if prova %}
+                        <div class="d-flex flex-wrap gap-2 mt-2 pt-2 border-top">
+                            <a href="{% url 'mimir:fechamentoPsicometricoUnificada' prova.id %}" class="btn btn-xs btn-outline-primary py-1 px-2 small fw-semibold">
+                                <i class="fas fa-calculator me-1"></i> Fechamento Psicométrico (<span class="math-var">r<sub>pb</sub></span>)
+                            </a>
+                            <a href="{% url 'mimir:corrigirAvaliacaoUnificadaFoto' prova.id %}" class="btn btn-xs btn-outline-success py-1 px-2 small fw-semibold">
+                                <i class="fas fa-camera me-1"></i> Corrigir Provas por Foto
+                            </a>
+                            <a href="{% url 'mimir:gerenciarAvaliacaoUnificada' prova.id %}" class="btn btn-xs btn-outline-secondary py-1 px-2 small fw-semibold">
+                                <i class="fas fa-sliders-h me-1"></i> Estrutura da Prova
+                            </a>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if messages %}
+        {% for message in messages %}
+        <div class="alert alert-{{ message.tags }} alert-dismissible fade show shadow-sm mb-4" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+        {% endfor %}
+    {% endif %}
+
+    {% if not prova or analytics.total_presentes == 0 %}
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body text-center py-5">
+            <i class="fas fa-chart-line fa-3x text-muted opacity-50 mb-3"></i>
+            <h5 class="fw-bold text-secondary">Ainda não há provas corrigidas nesta avaliação para gerar o diagnóstico da coordenação</h5>
+            <p class="small text-muted mb-3">
+                Selecione outra Avaliação Unificada no seletor acima ou realize a correção das folhas de respostas dos estudantes.
+            </p>
+            {% if prova %}
+            <a href="{% url 'mimir:corrigirAvaliacaoUnificadaFoto' prova.id %}" class="btn btn-success fw-bold">
+                <i class="fas fa-camera me-1"></i> Corrigir Provas por Foto Agora
+            </a>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+
+    <!-- ================================================================== -->
+    <!-- 1. INDICADORES ESTRATÉGICOS (CONCEITO FAIXA ENADE & KPIS DO CURSO) -->
+    <!-- ================================================================== -->
+    <div class="row g-3 mb-4">
+        <!-- Card 1: Conceito Faixa Estimado (1 a 5) -->
+        <div class="col-xl-3 col-md-6">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-{{ analytics.conceito_curso.cor }}">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <div class="conceito-badge-circle bg-{{ analytics.conceito_curso.cor }} text-white flex-shrink-0">
+                        {{ analytics.conceito_curso.conceito }}
+                    </div>
+                    <div>
+                        <div class="text-muted small fw-bold text-uppercase">Conceito Estimado do Módulo</div>
+                        <div class="fw-bold text-dark">{{ analytics.conceito_curso.rotulo }}</div>
+                        <div class="small text-muted mt-1" style="font-size: 0.76rem;">
+                            {{ analytics.conceito_curso.descricao }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 2: Nota Geral Média (NT_Ger) e Dispersão -->
+        <div class="col-xl-3 col-md-6">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="text-muted small fw-bold text-uppercase">Nota Geral Média (<span class="math-var">NT<sub>Ger</sub></span>)</div>
+                            <div class="display-6 fw-bold text-primary">{{ analytics.kpis.media_nt_ger|floatformat:4 }}</div>
+                        </div>
+                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle">
+                            {{ analytics.kpis.media_nt_ger_10|floatformat:2 }} / 10
+                        </span>
+                    </div>
+                    <div class="small text-muted mt-1">
+                        Mediana: <strong>{{ analytics.kpis.mediana_nt_ger|floatformat:4 }}</strong> &bull;
+                        DP: <strong>{{ analytics.kpis.dp_nt_ger|floatformat:4 }}</strong> &bull;
+                        Faixa: [{{ analytics.kpis.min_nt_ger|floatformat:2 }} – {{ analytics.kpis.max_nt_ger|floatformat:2 }}]
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 3: Formação Geral (25%) vs Componente Específico (75%) -->
+        <div class="col-xl-3 col-md-6">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-success">
+                <div class="card-body">
+                    <div class="text-muted small fw-bold text-uppercase mb-2">Desempenho por Componente</div>
+                    <div class="d-flex justify-content-between align-items-center mb-1 small">
+                        <span><strong>Formação Geral (<span class="math-var">NT<sub>FG</sub></span> • 25%):</strong></span>
+                        <span class="fw-bold text-info">{{ analytics.kpis.media_nt_fg|floatformat:4 }}</span>
+                    </div>
+                    <div class="small text-muted mb-2" style="font-size: 0.73rem;">
+                        Obj (<span class="math-var">NO<sub>FG</sub></span>): {{ analytics.kpis.media_no_fg|floatformat:3 }} &bull;
+                        Diss (<span class="math-var">ND<sub>FG</sub></span>): {{ analytics.kpis.media_nd_fg|floatformat:3 }}
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mb-1 small">
+                        <span><strong>Comp. Específico (<span class="math-var">NT<sub>CE</sub></span> • 75%):</strong></span>
+                        <span class="fw-bold text-success">{{ analytics.kpis.media_nt_ce|floatformat:4 }}</span>
+                    </div>
+                    <div class="small text-muted" style="font-size: 0.73rem;">
+                        Obj (<span class="math-var">NO<sub>CE</sub></span>): {{ analytics.kpis.media_no_ce|floatformat:3 }} &bull;
+                        Diss (<span class="math-var">ND<sub>CE</sub></span>): {{ analytics.kpis.media_nd_ce|floatformat:3 }}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Card 4: Qualidade Psicométrica da Prova e Alunos Avaliados -->
+        <div class="col-xl-3 col-md-6">
+            <div class="card border-0 shadow-sm h-100 border-start border-4 border-info">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="text-muted small fw-bold text-uppercase">Qualidade Psicométrica (<span class="math-var">r<sub>pb</sub></span>)</div>
+                            <div class="display-6 fw-bold text-dark">{{ analytics.kpis.taxa_validade_psico }}%</div>
+                        </div>
+                        <span class="badge bg-dark">{{ analytics.total_presentes }} aluno(s)</span>
+                    </div>
+                    <div class="small text-muted mt-1">
+                        <strong>{{ analytics.kpis.total_validas }}</strong> de <strong>{{ analytics.kpis.total_obj }}</strong> questões objetivas atingiram <span class="math-var">r<sub>pb</sub></span> &gt; 0,19
+                        ({{ analytics.kpis.total_desconsideradas }} desconsiderada(s)).
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 2. DIAGNÓSTICO AUTOMÁTICO E RECOMENDAÇÕES PARA MELHORIA DO CURSO   -->
+    <!-- ================================================================== -->
+    <div class="card border-0 shadow-sm mb-4 border-top border-4 border-primary">
+        <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold text-dark">
+                    <i class="fas fa-lightbulb text-warning me-2"></i>Diagnóstico Estratégico e Recomendações Baseadas em Evidências
+                </h5>
+                <small class="text-muted">
+                    Síntese automática dos pontos que exigem atenção da Coordenação de Curso e do Núcleo Docente Estruturante (NDE).
+                </small>
+            </div>
+            <a href="#secaoPlanoMelhoriasCoordenacao" class="btn btn-sm btn-primary fw-bold no-print">
+                <i class="fas fa-clipboard-check me-1"></i> Ir para o Plano de Ação da Coordenação
+            </a>
+        </div>
+        <div class="card-body p-4">
+            {% if analytics.recomendacoes_automaticas %}
+            <div class="row g-3">
+                {% for rec in analytics.recomendacoes_automaticas %}
+                <div class="col-lg-6">
+                    <div class="p-3 rounded-3 border border-{{ rec.cor }}-subtle bg-{{ rec.cor }} bg-opacity-10 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="badge bg-{{ rec.cor }} text-uppercase">
+                                <i class="fas {{ rec.icone }} me-1"></i> {{ rec.eixo }}
+                            </span>
+                            <span class="badge bg-white text-dark border">Prioridade {{ rec.prioridade }}</span>
+                        </div>
+                        <h6 class="fw-bold text-dark mb-1">{{ rec.titulo }}</h6>
+                        <p class="small text-muted mb-2">{{ rec.diagnostico }}</p>
+                        <div class="p-2 rounded bg-white border small">
+                            <strong class="text-primary"><i class="fas fa-bullseye me-1"></i> Ação Recomendada ao Curso:</strong>
+                            {{ rec.acao_proposta }}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="alert alert-success mb-0">
+                <i class="fas fa-check-circle me-2"></i>
+                <strong>Excelente desempenho global!</strong> Todas as disciplinas e competências avaliadas encontram-se na faixa consolidada (&ge; 70%) sem gargalos críticos detectados.
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 3. GRÁFICOS ANALÍTICOS: DESEMPENHO POR DISCIPLINA E COMPONENTES    -->
+    <!-- ================================================================== -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <h6 class="mb-0 fw-bold text-dark">
+                            <i class="fas fa-chart-bar text-primary me-2"></i>Desempenho Consolidado por Disciplina / Componente (%)
+                        </h6>
+                        <small class="text-muted">Vermelho (&lt; 50%): Gargalo Crítico &bull; Amarelo (50–69%): Atenção &bull; Verde (&ge; 70%): Consolidada</small>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div style="height: 290px;">
+                        <canvas id="chartDisciplinasCoordenacao"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="mb-0 fw-bold text-dark">
+                        <i class="fas fa-balance-scale text-success me-2"></i>Objetivas vs. Discursivas (FG e CE) e Faixas de Alunos
+                    </h6>
+                    <small class="text-muted">Comparativo entre domínio conceitual objetivo e capacidade discursiva/argumentativa</small>
+                </div>
+                <div class="card-body">
+                    <div style="height: 200px;" class="mb-3">
+                        <canvas id="chartComponentesCoordenacao"></canvas>
+                    </div>
+                    <div class="row g-2 text-center small pt-2 border-top">
+                        {% for chave_f, f in analytics.faixas_alunos.items %}
+                        <div class="col-3">
+                            <div class="p-2 rounded border bg-light">
+                                <span class="badge bg-{{ f.badge }} mb-1">{{ f.qtd }} ({{ f.pct }}%)</span>
+                                <div class="fw-semibold text-dark" style="font-size: 0.72rem;">{{ f.titulo }}</div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 4. MATRIZ DE DIAGNÓSTICO POR DISCIPLINA / ASSUNTO DO MÓDULO        -->
+    <!-- ================================================================== -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white py-3 border-bottom">
+            <h5 class="mb-0 fw-bold text-dark">
+                <i class="fas fa-book-reader text-primary me-2"></i>Matriz de Desempenho e Gargalos Curriculares por Disciplina
+            </h5>
+            <small class="text-muted">
+                Ordenada da disciplina que mais precisa de suporte pedagógico para a mais consolidada, permitindo direcionar reuniões com docentes e ajustes de plano de ensino.
+            </small>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light text-center">
+                        <tr>
+                            <th class="text-start ps-3">Disciplina / Componente</th>
+                            <th class="text-start">Docente Vinculado</th>
+                            <th>Questões Obj. (Válidas / Total)</th>
+                            <th>Acerto Bruto</th>
+                            <th>Acerto em Válidas</th>
+                            <th><span class="math-var">r<sub>pb</sub></span> Médio</th>
+                            <th>Média Discursiva</th>
+                            <th>Índice Consolidado</th>
+                            <th>Diagnóstico</th>
+                            <th class="text-start pe-3" style="min-width: 280px;">Diretriz de Melhoria Sugerida</th>
+                        </tr>
+                    </thead>
+                    <tbody class="text-center">
+                        {% for d in analytics.ranking_disciplinas %}
+                        <tr>
+                            <td class="text-start ps-3">
+                                <div class="fw-bold text-dark">{{ d.nome }}</div>
+                                {% if d.questoes_criticas %}
+                                <small class="text-danger d-block">
+                                    <i class="fas fa-exclamation-circle me-1"></i>Críticas: {{ d.questoes_criticas|join:", " }}
+                                </small>
+                                {% endif %}
+                            </td>
+                            <td class="text-start">
+                                <span class="badge bg-light text-dark border">
+                                    <i class="fas fa-chalkboard-teacher text-secondary me-1"></i>{{ d.professor_nome }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if d.qtd_obj > 0 %}
+                                    <strong>{{ d.qtd_obj_validas }}</strong> / {{ d.qtd_obj }}
+                                    {% if d.qtd_obj_desconsideradas > 0 %}
+                                    <span class="badge bg-secondary ms-1" title="Questões desconsideradas pelo corte r_pb ≤ 0,19">
+                                        {{ d.qtd_obj_desconsideradas }} anul.
+                                    </span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if d.taxa_bruta_pct is not None %}
+                                    {{ d.taxa_bruta_pct }}%
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td class="fw-bold">
+                                {% if d.taxa_validas_pct is not None %}
+                                    {{ d.taxa_validas_pct }}%
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td class="font-monospace">
+                                {% if d.media_rpb is not None %}
+                                    <span class="{% if d.media_rpb > 0.19 %}text-success fw-bold{% else %}text-danger{% endif %}">
+                                        {{ d.media_rpb|floatformat:4 }}
+                                    </span>
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if d.media_diss_10 is not None %}
+                                    <strong>{{ d.media_diss_10|floatformat:1 }}/10</strong>
+                                    <span class="text-muted">({{ d.media_diss_pct }}%)</span>
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td style="min-width: 130px;">
+                                <div class="fw-bold text-dark mb-1">{{ d.indice_consolidado }}%</div>
+                                <div class="progress" style="height: 7px;">
+                                    <div class="progress-bar bg-{{ d.status_badge }}" style="width: {{ d.indice_consolidado }}%"></div>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge bg-{{ d.status_badge }}">{{ d.status_label }}</span>
+                            </td>
+                            <td class="text-start pe-3">
+                                <div class="text-muted" style="font-size: 0.78rem;">{{ d.acao_sugerida }}</div>
+                                {% if not is_pdf_export %}
+                                <button type="button"
+                                        class="btn btn-link btn-sm p-0 text-decoration-none small no-print mt-1"
+                                        onclick="adicionarAcaoDaDisciplina('{{ d.nome|escapejs }}', '{{ d.professor_nome|escapejs }}', '{{ d.acao_sugerida|escapejs }}', '{% if d.status_cod == 'critico' %}Alta{% else %}Média{% endif %}')">
+                                    <i class="fas fa-plus-circle me-1"></i>Incluir no Plano de Ação do Curso
+                                </button>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 5. AUDITORIA DE QUESTÕES E MAPA DE DISTRATORES (ERROS CONCEITUAIS) -->
+    <!-- ================================================================== -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold text-dark">
+                    <i class="fas fa-microscope text-danger me-2"></i>Auditoria de Questões e Mapa de Distratores (Onde e Por Que os Alunos Erraram)
+                </h5>
+                <small class="text-muted">
+                    Exibe a distribuição de marcações nas alternativas A–E de cada questão objetiva. Quando um <strong>distrator</strong> (alternativa incorreta) concentra muitas respostas, revela exatamente qual conceito equivocado precisa ser trabalhado pelo professor.
+                </small>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered table-hover align-middle mb-0 small">
+                    <thead class="table-light text-center">
+                        <tr>
+                            <th>Questão</th>
+                            <th>Bloco</th>
+                            <th class="text-start">Disciplina / Enunciado</th>
+                            <th>Gabarito</th>
+                            <th>Taxa de Acerto (<span class="math-var">p</span>)</th>
+                            <th>Índice <span class="math-var">r<sub>pb</sub></span></th>
+                            <th>Distribuição das Marcações (A–E)</th>
+                            <th>Distrator Principal (Alerta de Erro Conceitual)</th>
+                            <th class="text-start" style="min-width: 240px;">Diagnóstico Técnico do Item</th>
+                        </tr>
+                    </thead>
+                    <tbody class="text-center">
+                        {% for q in analytics.auditoria_questoes %}
+                        <tr>
+                            <td class="fw-bold">Q{{ q.numero_fmt }}</td>
+                            <td>
+                                <span class="badge {% if q.componente == 'FG' %}bg-info text-dark{% else %}bg-success{% endif %}">
+                                    {{ q.componente }}
+                                </span>
+                            </td>
+                            <td class="text-start">
+                                <div class="fw-bold text-dark">{{ q.assunto_nome }}</div>
+                                <div class="text-muted" style="font-size: 0.74rem;">{{ q.resumo_enunciado }}</div>
+                            </td>
+                            <td class="fw-bold fs-6 text-success">{{ q.letra_gabarito }}</td>
+                            <td>
+                                <span class="fw-bold {% if q.p < 0.50 %}text-danger{% elif q.p >= 0.70 %}text-success{% else %}text-dark{% endif %}">
+                                    {{ q.p_pct }}%
+                                </span>
+                                <div class="text-muted" style="font-size: 0.70rem;">({{ q.total_acertos }}/{{ q.total_presentes }})</div>
+                            </td>
+                            <td class="font-monospace fw-bold">
+                                {% if q.r_pb is not None %}
+                                    <span class="{% if q.r_pb > 0.19 %}text-success{% else %}text-danger{% endif %}">
+                                        {{ q.r_pb|floatformat:4 }}
+                                    </span>
+                                {% else %}
+                                    <span class="text-muted">Sem var.</span>
+                                {% endif %}
+                                <div>
+                                    {% if q.valida %}
+                                    <span class="badge bg-success" style="font-size: 0.65rem;">Válida</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary" style="font-size: 0.65rem;">Desconsiderada</span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td>
+                                <div class="d-flex flex-wrap justify-content-center gap-1">
+                                    {% for alt in q.distribuicao_alts %}
+                                    <span class="distrator-pill {% if alt.is_gabarito %}bg-success bg-opacity-10 text-success border-success{% elif alt.letra == q.maior_distrator_letra and alt.pct >= 25 %}bg-danger bg-opacity-10 text-danger border-danger{% else %}bg-light text-muted{% endif %}"
+                                          title="Alternativa {{ alt.letra }}: {{ alt.qtd }} aluno(s) ({{ alt.pct }}%)">
+                                        <strong>{{ alt.letra }}:</strong> {{ alt.pct }}%
+                                    </span>
+                                    {% endfor %}
+                                </div>
+                            </td>
+                            <td>
+                                {% if q.maior_distrator_letra and q.maior_distrator_qtd > 0 %}
+                                    <span class="badge {% if q.maior_distrator_pct >= 30 %}bg-danger{% else %}bg-warning text-dark{% endif %}">
+                                        Alt. {{ q.maior_distrator_letra }} ({{ q.maior_distrator_pct }}% • {{ q.maior_distrator_qtd }} al.)
+                                    </span>
+                                {% else %}
+                                    <span class="text-muted">--</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-start">
+                                <span class="badge bg-{{ q.diag_badge }} mb-1">{{ q.diag_titulo }}</span>
+                                <div class="text-muted" style="font-size: 0.74rem;">{{ q.diag_acao }}</div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 6. PERCEPÇÃO DO ESTUDANTE (PARTE V) & ACOMPANHAMENTO DISCENTE      -->
+    <!-- ================================================================== -->
+    <div class="row g-4 mb-4">
+        <!-- Coluna A: Percepção / Sensação do Estudante sobre a Prova -->
+        <div class="col-lg-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="mb-0 fw-bold text-dark">
+                        <i class="fas fa-Comment-dots text-info me-2"></i>Percepção e Sensação dos Estudantes sobre a Prova (Parte V)
+                    </h6>
+                    <small class="text-muted">Autoavaliação da turma sobre dificuldade, tempo disponível e clareza dos conteúdos</small>
+                </div>
+                <div class="card-body">
+                    {% if analytics.analise_sensacao %}
+                        {% for s in analytics.analise_sensacao %}
+                        <div class="p-3 rounded-3 border bg-light mb-3">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div class="fw-bold text-dark small">
+                                    <span class="badge bg-secondary me-1">Q{{ s.numero_fmt }}</span>
+                                    {{ s.titulo }}
+                                </div>
+                                <span class="badge bg-white text-dark border">{{ s.total_respostas }} resp.</span>
+                            </div>
+                            <div class="small text-primary fw-semibold mb-2">
+                                <i class="fas fa-poll me-1"></i>Percepção Predominante: {{ s.opcao_predominante }}
+                            </div>
+                            {% for op in s.opcoes %}
+                            {% if op.qtd > 0 %}
+                            <div class="mb-1">
+                                <div class="d-flex justify-content-between small" style="font-size: 0.75rem;">
+                                    <span><strong>{{ op.letra }})</strong> {{ op.descricao|truncatechars:65 }}</span>
+                                    <span class="fw-bold">{{ op.qtd }} ({{ op.pct }}%)</span>
+                                </div>
+                                <div class="progress" style="height: 5px;">
+                                    <div class="progress-bar bg-info" style="width: {{ op.pct }}%"></div>
+                                </div>
+                            </div>
+                            {% endif %}
+                            {% endfor %}
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                    <div class="text-center py-4 text-muted small">
+                        Esta avaliação não possui questões cadastradas na seção de Sensação do Aluno (Parte V).
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Coluna B: Estudantes Prioritários para Nivelamento/Monitoria e Destaques -->
+        <div class="col-lg-6">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white py-3 border-bottom">
+                    <h6 class="mb-0 fw-bold text-dark">
+                        <i class="fas fa-user-check text-warning me-2"></i>Mapeamento Discente para Tutoria, Monitoria e Nivelamento
+                    </h6>
+                    <small class="text-muted">Identificação nominal dos estudantes em faixa crítica/atenção e dos estudantes destaque</small>
+                </div>
+                <div class="card-body">
+                    <h6 class="small fw-bold text-uppercase text-danger mb-2">
+                        <i class="fas fa-bell me-1"></i> Estudantes Prioritários para Acompanhamento (<span class="math-var">NT<sub>Ger</sub></span> &lt; 0,60)
+                    </h6>
+                    {% if analytics.alunos_prioritarios_monitoria %}
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered align-middle mb-0 small">
+                            <thead class="table-light text-center">
+                                <tr>
+                                    <th class="text-start">Estudante</th>
+                                    <th><span class="math-var">NT<sub>FG</sub></span></th>
+                                    <th><span class="math-var">NT<sub>CE</sub></span></th>
+                                    <th><span class="math-var">NT<sub>Ger</sub></span></th>
+                                    <th>Situação</th>
+                                    <th class="no-print">Boletim</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-center">
+                                {% for al in analytics.alunos_prioritarios_monitoria %}
+                                <tr>
+                                    <td class="text-start fw-semibold">{{ al.aluno_nome }}</td>
+                                    <td class="font-monospace">{{ al.nt_fg|floatformat:3 }}</td>
+                                    <td class="font-monospace">{{ al.nt_ce|floatformat:3 }}</td>
+                                    <td class="font-monospace fw-bold">{{ al.nt_ger|floatformat:4 }}</td>
+                                    <td>
+                                        {% if al.nt_ger < 0.40 %}
+                                        <span class="badge bg-danger">Crítico</span>
+                                        {% else %}
+                                        <span class="badge bg-warning text-dark">Atenção</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="no-print">
+                                        <a href="{% url 'mimir:verResultadoProva' al.prova_aluno_id %}" target="_blank"
+                                           class="btn btn-xs btn-outline-primary py-0 px-2 small">
+                                            Ver
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-success py-2 small">
+                        Nenhum estudante ficou abaixo de 0,60 nesta avaliação.
+                    </div>
+                    {% endif %}
+
+                    <h6 class="small fw-bold text-uppercase text-success mb-2 mt-3">
+                        <i class="fas fa-award me-1"></i> Estudantes com Maior Desempenho (Candidatos a Monitores)
+                    </h6>
+                    {% if analytics.alunos_destaque %}
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0 small">
+                            <thead class="table-light text-center">
+                                <tr>
+                                    <th class="text-start">Estudante</th>
+                                    <th><span class="math-var">NT<sub>FG</sub></span></th>
+                                    <th><span class="math-var">NT<sub>CE</sub></span></th>
+                                    <th><span class="math-var">NT<sub>Ger</sub></span> (0–1)</th>
+                                    <th>Equiv. 0–10</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-center">
+                                {% for al in analytics.alunos_destaque %}
+                                <tr>
+                                    <td class="text-start fw-semibold">{{ al.aluno_nome }}</td>
+                                    <td class="font-monospace">{{ al.nt_fg|floatformat:3 }}</td>
+                                    <td class="font-monospace">{{ al.nt_ce|floatformat:3 }}</td>
+                                    <td class="font-monospace fw-bold text-success">{{ al.nt_ger|floatformat:4 }}</td>
+                                    <td class="font-monospace">{{ al.nt_ger_10|floatformat:2 }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- 7. PLANO DE AÇÃO E MELHORIAS DO CURSO (COORDENAÇÃO / NDE + IA)     -->
+    <!-- ================================================================== -->
+    <div class="card border-0 shadow-sm mb-4 border-top border-4 border-dark" id="secaoPlanoMelhoriasCoordenacao">
+        <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold text-dark">
+                    <i class="fas fa-clipboard-list text-primary me-2"></i>Plano de Ação e Melhorias do Curso (Coordenação &amp; NDE)
+                </h5>
+                <small class="text-muted">
+                    Registre o parecer da Coordenação e as ações de intervenção pedagógica deliberadas a partir dos resultados desta Avaliação Unificada.
+                    {% if analytics.plano_melhorias.atualizado_em %}
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle ms-1">
+                        Salvo em {{ analytics.plano_melhorias.atualizado_em }} por {{ analytics.plano_melhorias.autor_nome }}
+                    </span>
+                    {% endif %}
+                </small>
+            </div>
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <button type="button" id="btnGerarParecerIA" class="btn btn-primary btn-sm fw-bold shadow-sm"
+                        onclick="gerarParecerMelhoriasIA()">
+                    <i class="fas fa-magic me-1"></i> Gerar Parecer e Ações de Melhoria com IA
+                </button>
+                <button type="button" class="btn btn-outline-success btn-sm fw-bold"
+                        onclick="adicionarNovaAcaoManual()">
+                    <i class="fas fa-plus me-1"></i> Nova Ação de Melhoria
+                </button>
+            </div>
+        </div>
+
+        <div class="card-body p-4">
+            <form method="post" action="{% url 'mimir:dashboardCoordenacaoUnificada' prova.id %}" id="formPlanoMelhorias" onsubmit="serializarTabelaAcoes()">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="salvar_plano_melhorias_coordenacao">
+                <input type="hidden" name="acoes_json" id="inputAcoesJson" value="">
+
+                <div class="mb-4">
+                    <label class="form-label fw-bold text-dark small text-uppercase">
+                        <i class="fas fa-file-signature text-primary me-1"></i> 1. Parecer Executivo da Coordenação de Curso / Ata do NDE
+                    </label>
+                    <textarea name="parecer_geral" id="textareaParecerGeral" rows="6" class="form-control"
+                              placeholder="Clique em 'Gerar Parecer e Ações de Melhoria com IA' para redigir automaticamente uma análise baseada nos indicadores acima, ou escreva as deliberações da coordenação...">{{ analytics.plano_melhorias.parecer_geral }}</textarea>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold text-dark small text-uppercase">
+                        <i class="fas fa-tasks text-success me-1"></i> 2. Matriz de Ações de Melhoria Contínua do Curso (5W2H Simplificado)
+                    </label>
+                    <div class="table-responsive">
+                        <table class="table table-bordered align-middle mb-0 small" id="tabelaAcoesMelhoria">
+                            <thead class="table-light text-center">
+                                <tr>
+                                    <th style="width: 18%;">Disciplina / Alvo</th>
+                                    <th style="width: 16%;">Eixo de Melhoria</th>
+                                    <th style="width: 32%;">Ação Proposta / Encaminhamento</th>
+                                    <th style="width: 14%;">Responsável</th>
+                                    <th style="width: 9%;">Prioridade</th>
+                                    <th style="width: 9%;">Status</th>
+                                    <th style="width: 4%;" class="no-print"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="tbodyAcoesMelhoria">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-end gap-2 mt-3 no-print">
+                    <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm">
+                        <i class="fas fa-save me-1"></i> Salvar Plano de Melhorias do Curso
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% endif %}
+
+    <!-- ================================================================== -->
+    <!-- 8. HISTÓRICO COMPARATIVO ENTRE AVALIAÇÕES UNIFICADAS DO CURSO      -->
+    <!-- ================================================================== -->
+    {% if provas_unificadas_comparativo|length > 1 %}
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white py-3 border-bottom">
+            <h6 class="mb-0 fw-bold text-dark">
+                <i class="fas fa-history text-secondary me-2"></i>Comparativo entre Avaliações Unificadas do Curso
+            </h6>
+            <small class="text-muted">Evolução histórica dos indicadores <span class="math-var">NT<sub>FG</sub></span>, <span class="math-var">NT<sub>CE</sub></span> e <span class="math-var">NT<sub>Ger</sub></span> entre módulos/edições</small>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0 small text-center">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="text-start ps-3">Avaliação Unificada</th>
+                            <th>Módulo</th>
+                            <th>Presentes</th>
+                            <th>Objetivas Válidas (FG / CE)</th>
+                            <th>Média <span class="math-var">NT<sub>FG</sub></span></th>
+                            <th>Média <span class="math-var">NT<sub>CE</sub></span></th>
+                            <th>Média <span class="math-var">NT<sub>Ger</sub></span> (0–1)</th>
+                            <th>Conceito Faixa</th>
+                            <th class="no-print">Analisar</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pc in provas_unificadas_comparativo %}
+                        <tr class="{% if prova and pc.id == prova.id %}table-primary bg-opacity-10 fw-semibold{% endif %}">
+                            <td class="text-start ps-3">{{ pc.titulo }}</td>
+                            <td>{{ pc.modulo_nome }}</td>
+                            <td>{{ pc.qtd_corrigidas }}</td>
+                            <td>FG: {{ pc.v_fg }}/{{ pc.total_fg_obj }} &bull; CE: {{ pc.v_ce }}/{{ pc.total_ce_obj }}</td>
+                            <td class="font-monospace">{{ pc.media_nt_fg|floatformat:4 }}</td>
+                            <td class="font-monospace">{{ pc.media_nt_ce|floatformat:4 }}</td>
+                            <td class="font-monospace fw-bold">{{ pc.media_nt_ger|floatformat:4 }} ({{ pc.media_nt_ger_10|floatformat:2 }}/10)</td>
+                            <td>
+                                <span class="badge bg-{{ pc.conceito.cor }}">Faixa {{ pc.conceito.conceito }}</span>
+                            </td>
+                            <td class="no-print">
+                                <a href="{% url 'mimir:dashboardCoordenacaoUnificada' pc.id %}" class="btn btn-xs btn-outline-primary py-0 px-2 small">
+                                    Abrir Painel
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if prova and analytics.total_presentes > 0 %}
+<script>
+const CHART_DATA_COORD = {{ analytics.chart_payload_json|safe }};
+let acoesPlanoEstado = {{ acoes_iniciais_json|safe }};
+
+// Se ainda não houver ações salvas, pré-popula com as recomendações das disciplinas críticas/atenção
+if (!Array.isArray(acoesPlanoEstado) || acoesPlanoEstado.length === 0) {
+    acoesPlanoEstado = [
+        {% for d in analytics.ranking_disciplinas %}
+        {% if d.status_cod != 'consolidado' %}
+        {
+            disciplina: "{{ d.nome|escapejs }}",
+            eixo: "Intervenção Pedagógica por Disciplina",
+            acao: "{{ d.acao_sugerida|escapejs }}",
+            responsavel: "{{ d.professor_nome|escapejs }}",
+            prioridade: "{% if d.status_cod == 'critico' %}Alta{% else %}Média{% endif %}",
+            status: "Planejada"
+        },
+        {% endif %}
+        {% endfor %}
+        {% for rec in analytics.recomendacoes_automaticas %}
+        {
+            disciplina: "Coordenação / NDE",
+            eixo: "{{ rec.eixo|escapejs }}",
+            acao: "{{ rec.acao_proposta|escapejs }}",
+            responsavel: "Coordenação de Curso",
+            prioridade: "{{ rec.prioridade|escapejs }}",
+            status: "Planejada"
+        },
+        {% endfor %}
+    ];
+}
+
+function escapeAttr(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderizarTabelaAcoes() {
+    const tbody = document.getElementById('tbodyAcoesMelhoria');
+    if (!tbody) return;
+    if (!acoesPlanoEstado.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-3">Nenhuma ação cadastrada. Clique em "Nova Ação de Melhoria" ou "Gerar Parecer com IA".</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = acoesPlanoEstado.map((it, idx) => `
+        <tr>
+            <td>
+                <input type="text" class="form-control form-control-sm fw-semibold"
+                       value="${escapeAttr(it.disciplina)}"
+                       oninput="acoesPlanoEstado[${idx}].disciplina = this.value">
+            </td>
+            <td>
+                <input type="text" class="form-control form-control-sm"
+                       value="${escapeAttr(it.eixo)}"
+                       oninput="acoesPlanoEstado[${idx}].eixo = this.value">
+            </td>
+            <td>
+                <textarea rows="2" class="form-control form-control-sm"
+                          oninput="acoesPlanoEstado[${idx}].acao = this.value">${escapeAttr(it.acao)}</textarea>
+            </td>
+            <td>
+                <input type="text" class="form-control form-control-sm"
+                       value="${escapeAttr(it.responsavel)}"
+                       oninput="acoesPlanoEstado[${idx}].responsavel = this.value">
+            </td>
+            <td>
+                <select class="form-select form-select-sm" onchange="acoesPlanoEstado[${idx}].prioridade = this.value">
+                    <option value="Alta" ${it.prioridade === 'Alta' ? 'selected' : ''}>Alta</option>
+                    <option value="Média" ${it.prioridade === 'Média' ? 'selected' : ''}>Média</option>
+                    <option value="Baixa" ${it.prioridade === 'Baixa' ? 'selected' : ''}>Baixa</option>
+                </select>
+            </td>
+            <td>
+                <select class="form-select form-select-sm" onchange="acoesPlanoEstado[${idx}].status = this.value">
+                    <option value="Planejada" ${it.status === 'Planejada' ? 'selected' : ''}>Planejada</option>
+                    <option value="Em Execução" ${it.status === 'Em Execução' ? 'selected' : ''}>Em Execução</option>
+                    <option value="Concluída" ${it.status === 'Concluída' ? 'selected' : ''}>Concluída</option>
+                </select>
+            </td>
+            <td class="text-center no-print">
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                        onclick="removerAcaoPlano(${idx})" title="Remover ação">
+                    <i class="fas fa-times"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function adicionarNovaAcaoManual() {
+    acoesPlanoEstado.push({
+        disciplina: "Geral / Módulo",
+        eixo: "Melhoria Pedagógica",
+        acao: "",
+        responsavel: "Coordenação / Docente",
+        prioridade: "Média",
+        status: "Planejada"
+    });
+    renderizarTabelaAcoes();
+}
+
+function adicionarAcaoDaDisciplina(disciplina, professor, acao, prioridade) {
+    acoesPlanoEstado.push({
+        disciplina: disciplina,
+        eixo: "Intervenção em Disciplina",
+        acao: acao,
+        responsavel: professor,
+        prioridade: prioridade || "Alta",
+        status: "Planejada"
+    });
+    renderizarTabelaAcoes();
+    document.getElementById('secaoPlanoMelhoriasCoordenacao')?.scrollIntoView({ behavior: 'smooth' });
+}
+
+function removerAcaoPlano(idx) {
+    acoesPlanoEstado.splice(idx, 1);
+    renderizarTabelaAcoes();
+}
+
+function serializarTabelaAcoes() {
+    const inp = document.getElementById('inputAcoesJson');
+    if (inp) {
+        inp.value = JSON.stringify(acoesPlanoEstado);
+    }
+}
+
+async function gerarParecerMelhoriasIA() {
+    const btn = document.getElementById('btnGerarParecerIA');
+    const txtParecer = document.getElementById('textareaParecerGeral');
+    const originalHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Analisando Indicadores com IA...';
+    }
+    try {
+        const resp = await fetch("{% url 'mimir:gerarParecerCoordenacaoUnificadaAjax' prova.id %}", {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': '{{ csrf_token }}',
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({})
+        });
+        const data = await resp.json();
+        if (data.success) {
+            if (txtParecer && data.parecer_geral) {
+                txtParecer.value = data.parecer_geral;
+            }
+            if (Array.isArray(data.acoes) && data.acoes.length > 0) {
+                acoesPlanoEstado = data.acoes;
+                renderizarTabelaAcoes();
+            }
+        } else {
+            alert(data.message || 'Não foi possível gerar o parecer.');
+        }
+    } catch (err) {
+        alert('Erro ao conectar com o Copiloto da Coordenação: ' + err);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    renderizarTabelaAcoes();
+
+    if (typeof Chart !== 'undefined' && CHART_DATA_COORD) {
+        const ctxDisc = document.getElementById('chartDisciplinasCoordenacao');
+        if (ctxDisc) {
+            new Chart(ctxDisc, {
+                type: 'bar',
+                data: {
+                    labels: CHART_DATA_COORD.disciplinas.labels,
+                    datasets: [
+                        {
+                            label: 'Índice Consolidado (%)',
+                            data: CHART_DATA_COORD.disciplinas.indices,
+                            backgroundColor: CHART_DATA_COORD.disciplinas.cores,
+                            borderRadius: 6
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        const ctxComp = document.getElementById('chartComponentesCoordenacao');
+        if (ctxComp) {
+            new Chart(ctxComp, {
+                type: 'bar',
+                data: {
+                    labels: CHART_DATA_COORD.componentes.labels,
+                    datasets: [
+                        {
+                            label: 'Média da Turma (%)',
+                            data: CHART_DATA_COORD.componentes.valores_pct,
+                            backgroundColor: [
+                                '#38bdf8', '#0284c7', '#0369a1',
+                                '#4ade80', '#16a34a', '#15803d',
+                                '#2563eb'
+                            ],
+                            borderRadius: 5
+                        }
+                    ]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+    }
+});
+</script>
+{% endif %}
+{% endblock %}
