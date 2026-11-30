@@ -2570,3 +2570,802 @@ def construir_diagramacao_unificada(prova, estrutura: Optional[dict] = None) -> 
         "layout_state": layout_state,
     }
 
+
+# ==============================================================================
+# DASHBOARD DA COORDENAÇÃO DE CURSO — INTELIGÊNCIA PEDAGÓGICA E MELHORIA CONTÍNUA
+# ==============================================================================
+
+
+def _classificar_conceito_faixa_enade(nt_ger_01: float) -> dict:
+    """
+    Converte a Nota Geral (0 a 1) em Conceito Faixa estilo MEC/ENADE (1 a 5),
+    com cor e interpretação executiva para a Coordenação de Curso.
+    """
+    val = float(nt_ger_01 or 0.0)
+    if val >= 0.80:
+        return {
+            "conceito": 5,
+            "rotulo": "Faixa 5 — Excelência Acadêmica",
+            "cor": "success",
+            "descricao": "Domínio consolidado das competências gerais e específicas do módulo.",
+        }
+    elif val >= 0.60:
+        return {
+            "conceito": 4,
+            "rotulo": "Faixa 4 — Proficiente / Muito Bom",
+            "cor": "primary",
+            "descricao": "Desempenho acima do esperado, com oportunidades pontuais de aprofundamento.",
+        }
+    elif val >= 0.40:
+        return {
+            "conceito": 3,
+            "rotulo": "Faixa 3 — Satisfatório / Em Desenvolvimento",
+            "cor": "info",
+            "descricao": "Desempenho intermediário; requer reforço nos tópicos e disciplinas com maior índice de erro.",
+        }
+    elif val >= 0.20:
+        return {
+            "conceito": 2,
+            "rotulo": "Faixa 2 — Alerta Pedagógico",
+            "cor": "warning",
+            "descricao": "Defasagem significativa em competências estruturantes; recomenda-se intervenção e nivelamento.",
+        }
+    else:
+        return {
+            "conceito": 1,
+            "rotulo": "Faixa 1 — Crítico / Intervenção Imediata",
+            "cor": "danger",
+            "descricao": "Baixa assimilação dos conteúdos avaliados; exige plano emergencial de recuperação e revisão metodológica.",
+        }
+
+
+def calcular_analytics_coordenacao_unificada(
+    prova,
+    provas_alunos_override: Optional[List[Any]] = None,
+    estrutura_override: Optional[dict] = None,
+) -> dict:
+    """
+    Gera o painel analítico completo para a Coordenação de Curso / NDE com base nos
+    resultados da Avaliação Unificada (Modelo ENADE):
+      1. KPIs Estratégicos (Média NT_Ger, Mediana, Desvio-Padrão, Conceito Faixa 1-5,
+         Assimetria Objetivas x Discursivas, Qualidade Psicométrica dos Itens).
+      2. Distribuição de Estudantes por Faixa de Proficiência e lista nominal de
+         estudantes que necessitam de acompanhamento/monitoria (Alerta/Crítico) e destaques.
+      3. Matriz de Desempenho por Disciplina / Assunto do Módulo (Identificação de Gargalos
+         Curriculares, Taxa de Acerto Bruto e Válido, Nota Discursiva, Índice r_pb médio
+         e Recomendação Pedagógica por Matéria).
+      4. Auditoria de Questões Críticas e Análise de Distratores (Quais alternativas erradas
+         mais atraíram os alunos em cada questão — mapeamento de erros conceituais).
+      5. Cruzamento com a Percepção / Sensação do Estudante (Parte V).
+      6. Diagnóstico e Recomendações Estratégicas Automáticas para Melhoria do Curso +
+         Plano de Ação da Coordenação salvo na prova.
+    """
+    import math
+
+    estrutura = estrutura_override or construir_estrutura_unificada(prova)
+    fechamento = calcular_fechamento_psicometrico_unificada(
+        prova,
+        aplicar_notas=False,
+        provas_alunos_override=provas_alunos_override,
+        estrutura_override=estrutura,
+    )
+
+    _, meta = extrair_meta_unificada(getattr(prova, "descricao", "") or "")
+    meta = meta or {}
+    plano_salvo = (
+        meta.get("plano_melhorias_coordenacao")
+        if isinstance(meta.get("plano_melhorias_coordenacao"), dict)
+        else {}
+    )
+
+    resultados_alunos = fechamento["resultados_alunos"]
+    n_presentes = fechamento["total_presentes"]
+
+    # Carrega respostas brutas de todos os alunos presentes para análise de distratores e sensação
+    if provas_alunos_override is not None:
+        provas_alunos = list(provas_alunos_override)
+    else:
+        provas_alunos = [r["prova_aluno"] for r in resultados_alunos]
+
+    respostas_por_pa: Dict[int, Dict[int, Any]] = {}
+    for pa in provas_alunos:
+        try:
+            resps = list(pa.respostas.all())
+        except Exception:
+            resps = getattr(pa, "respostas_list", [])
+        respostas_por_pa[pa.id] = {r.pergunta_id: r for r in resps}
+
+    # 1. Estatísticas globais de NT_Ger, NO_FG, ND_FG, NT_FG, NO_CE, ND_CE, NT_CE
+    notas_ger = sorted([r["nt_ger"] for r in resultados_alunos])
+    if n_presentes > 0:
+        media_nt_ger = fechamento["media_turma_nt_ger"]
+        media_nt_fg = fechamento["media_turma_nt_fg"]
+        media_nt_ce = fechamento["media_turma_nt_ce"]
+        media_no_fg = round(sum(r["no_fg"] for r in resultados_alunos) / n_presentes, 4)
+        media_nd_fg = round(sum(r["nd_fg"] for r in resultados_alunos) / n_presentes, 4)
+        media_no_ce = round(sum(r["no_ce"] for r in resultados_alunos) / n_presentes, 4)
+        media_nd_ce = round(sum(r["nd_ce"] for r in resultados_alunos) / n_presentes, 4)
+
+        meio = n_presentes // 2
+        if n_presentes % 2 == 1:
+            mediana_nt_ger = round(notas_ger[meio], 4)
+        else:
+            mediana_nt_ger = round((notas_ger[meio - 1] + notas_ger[meio]) / 2.0, 4)
+
+        var_ger = sum((x - media_nt_ger) ** 2 for x in notas_ger) / float(n_presentes)
+        dp_nt_ger = round(math.sqrt(var_ger), 4)
+        min_nt_ger = round(notas_ger[0], 4)
+        max_nt_ger = round(notas_ger[-1], 4)
+    else:
+        media_nt_ger = media_nt_fg = media_nt_ce = 0.0
+        media_no_fg = media_nd_fg = media_no_ce = media_nd_ce = 0.0
+        mediana_nt_ger = dp_nt_ger = min_nt_ger = max_nt_ger = 0.0
+
+    conceito_curso = _classificar_conceito_faixa_enade(media_nt_ger)
+
+    # 2. Distribuição de estudantes por faixa de desempenho
+    faixas_alunos = {
+        "critico": {"titulo": "Crítico (< 0,40)", "cor": "#dc3545", "badge": "danger", "qtd": 0, "pct": 0.0, "alunos": []},
+        "atencao": {"titulo": "Atenção (0,40 a 0,59)", "cor": "#ffc107", "badge": "warning", "qtd": 0, "pct": 0.0, "alunos": []},
+        "proficiente": {"titulo": "Proficiente (0,60 a 0,79)", "cor": "#0d6efd", "badge": "primary", "qtd": 0, "pct": 0.0, "alunos": []},
+        "excelencia": {"titulo": "Excelência (≥ 0,80)", "cor": "#198754", "badge": "success", "qtd": 0, "pct": 0.0, "alunos": []},
+    }
+
+    alunos_ordenados_nota = sorted(resultados_alunos, key=lambda r: r["nt_ger"])
+    for r in alunos_ordenados_nota:
+        nt = r["nt_ger"]
+        if nt < 0.40:
+            chave_f = "critico"
+        elif nt < 0.60:
+            chave_f = "atencao"
+        elif nt < 0.80:
+            chave_f = "proficiente"
+        else:
+            chave_f = "excelencia"
+        faixas_alunos[chave_f]["qtd"] += 1
+        faixas_alunos[chave_f]["alunos"].append(r)
+
+    if n_presentes > 0:
+        for f_info in faixas_alunos.values():
+            f_info["pct"] = round((f_info["qtd"] / float(n_presentes)) * 100.0, 1)
+
+    alunos_prioritarios_monitoria = faixas_alunos["critico"]["alunos"] + faixas_alunos["atencao"]["alunos"]
+    alunos_destaque = list(reversed(faixas_alunos["excelencia"]["alunos"] + faixas_alunos["proficiente"]["alunos"]))[:5]
+
+    # 3. Mapa psicométrico unificado das questões objetivas + Auditoria de Distratores (A, B, C, D, E, Branco)
+    mapa_psico_todas = {}
+    for q_ps in fechamento["bloco_fg"]["questoes"]:
+        mapa_psico_todas[q_ps["pergunta_id"]] = {**q_ps, "componente": "FG"}
+    for q_ps in fechamento["bloco_ce"]["questoes"]:
+        mapa_psico_todas[q_ps["pergunta_id"]] = {**q_ps, "componente": "CE"}
+
+    auditoria_questoes = []
+    disciplinas_agg: Dict[str, dict] = {}
+
+    for item in estrutura.get("questoes_numeradas", []):
+        p_obj = item["pergunta"]
+        pid = p_obj.id
+        sec = item["secao"]
+        if sec == "sensacao_aluno":
+            continue
+
+        assunto_obj = getattr(p_obj, "assunto", None)
+        assunto_nome = item.get("assunto_nome") or (assunto_obj.nome if assunto_obj else "Conhecimentos Gerais")
+        prof_user = getattr(assunto_obj, "user", None) if assunto_obj else None
+        prof_nome = (
+            (prof_user.get_full_name() or prof_user.username)
+            if (prof_user and hasattr(prof_user, "get_full_name"))
+            else (getattr(prof_user, "username", "") if prof_user else "Corpo Docente do Módulo")
+        )
+
+        # Agrupa por disciplina (para FG usamos "Formação Geral (Conhecimentos Gerais)" ou o assunto específico)
+        chave_disc = "Formação Geral (FG)" if sec in ("cg_objetivas", "cg_dissertativa") else assunto_nome
+        if chave_disc not in disciplinas_agg:
+            disciplinas_agg[chave_disc] = {
+                "nome": chave_disc,
+                "is_fg": sec in ("cg_objetivas", "cg_dissertativa"),
+                "professor_nome": prof_nome or "Docente do Módulo",
+                "qtd_obj": 0,
+                "qtd_obj_validas": 0,
+                "qtd_obj_desconsideradas": 0,
+                "soma_p_bruto": 0.0,
+                "soma_p_validas": 0.0,
+                "soma_rpb": 0.0,
+                "qtd_rpb_calculado": 0,
+                "qtd_diss": 0,
+                "soma_diss_01": 0.0,
+                "questoes_criticas": [],
+                "distratores_alerta": [],
+            }
+
+        d_entry = disciplinas_agg[chave_disc]
+
+        if item.get("is_objetiva") and pid in mapa_psico_todas:
+            ps = mapa_psico_todas[pid]
+            letra_gab = (ps.get("letra_gabarito") or "A").strip().upper()
+            contagem_alts = {"A": 0, "B": 0, "C": 0, "D": 0, "E": 0, "OUTRA": 0, "BRANCO": 0}
+
+            for pa in provas_alunos:
+                r_obj = respostas_por_pa.get(pa.id, {}).get(pid)
+                _, resp_exib = _avaliar_acerto_questao_objetiva(item, r_obj)
+                letra_m = resp_exib.strip().upper()
+                if not letra_m or letra_m == "--":
+                    contagem_alts["BRANCO"] += 1
+                elif letra_m in ("A", "B", "C", "D", "E"):
+                    contagem_alts[letra_m] += 1
+                else:
+                    contagem_alts["OUTRA"] += 1
+
+            distribuicao_alts = []
+            maior_distrator_letra = None
+            maior_distrator_pct = 0.0
+            maior_distrator_qtd = 0
+
+            for letra_op in ("A", "B", "C", "D", "E"):
+                qtd_op = contagem_alts[letra_op]
+                pct_op = round((qtd_op / float(n_presentes)) * 100.0, 1) if n_presentes > 0 else 0.0
+                is_gab = (letra_op == letra_gab)
+                distribuicao_alts.append({
+                    "letra": letra_op,
+                    "qtd": qtd_op,
+                    "pct": pct_op,
+                    "is_gabarito": is_gab,
+                })
+                if not is_gab and qtd_op > maior_distrator_qtd:
+                    maior_distrator_qtd = qtd_op
+                    maior_distrator_letra = letra_op
+                    maior_distrator_pct = pct_op
+
+            branco_qtd = contagem_alts["BRANCO"]
+            branco_pct = round((branco_qtd / float(n_presentes)) * 100.0, 1) if n_presentes > 0 else 0.0
+
+            # Diagnóstico pedagógico da questão para a coordenação
+            p_val = ps["p"]
+            r_pb_val = ps["r_pb"]
+            if p_val < 0.50 and ps["valida"]:
+                diag_tipo = "conteudo_critico"
+                diag_badge = "danger"
+                diag_titulo = "Lacuna de Conteúdo (Alto Erro em Questão Válida)"
+                diag_acao = (
+                    f"Apenas {ps['p_pct']}% da turma acertou, mas o item discrimina bem (r_pb = {r_pb_val:.4f}). "
+                    f"Recomenda-se revisar este tópico em sala/laboratório."
+                )
+            elif r_pb_val is not None and r_pb_val < 0:
+                diag_tipo = "calibracao_inversa"
+                diag_badge = "warning"
+                diag_titulo = "Discriminação Inversa (r_pb < 0)"
+                diag_acao = (
+                    f"Alunos com maior nota geral erraram mais esta questão (r_pb = {r_pb_val:.4f}). "
+                    f"Verificar se há ambiguidade no enunciado ou no distrator {maior_distrator_letra or ''}."
+                )
+            elif not ps["valida"]:
+                diag_tipo = "baixa_discriminacao"
+                diag_badge = "secondary"
+                diag_titulo = "Baixa Discriminação / Sem Variância"
+                diag_acao = (
+                    f"Item desconsiderado pelo corte psicométrico ({ps['motivo']}). "
+                    f"Calibrar o nível de dificuldade e os distratores para próximas edições."
+                )
+            elif p_val >= 0.75:
+                diag_tipo = "consolidada"
+                diag_badge = "success"
+                diag_titulo = "Competência Consolidada"
+                diag_acao = f"Ótimo domínio pela turma ({ps['p_pct']}% de acerto) com boa discriminação."
+            else:
+                diag_tipo = "adequada"
+                diag_badge = "primary"
+                diag_titulo = "Item Equilibrado"
+                diag_acao = f"Taxa de acerto moderada ({ps['p_pct']}%) e boa discriminação psicométrica."
+
+            item_auditoria = {
+                **ps,
+                "disciplina_painel": chave_disc,
+                "professor_nome": prof_nome,
+                "distribuicao_alts": distribuicao_alts,
+                "branco_qtd": branco_qtd,
+                "branco_pct": branco_pct,
+                "maior_distrator_letra": maior_distrator_letra,
+                "maior_distrator_qtd": maior_distrator_qtd,
+                "maior_distrator_pct": maior_distrator_pct,
+                "diag_tipo": diag_tipo,
+                "diag_badge": diag_badge,
+                "diag_titulo": diag_titulo,
+                "diag_acao": diag_acao,
+            }
+            auditoria_questoes.append(item_auditoria)
+
+            # Alimenta agregador da disciplina
+            d_entry["qtd_obj"] += 1
+            d_entry["soma_p_bruto"] += ps["p"]
+            if ps["valida"]:
+                d_entry["qtd_obj_validas"] += 1
+                d_entry["soma_p_validas"] += ps["p"]
+            else:
+                d_entry["qtd_obj_desconsideradas"] += 1
+            if r_pb_val is not None:
+                d_entry["soma_rpb"] += r_pb_val
+                d_entry["qtd_rpb_calculado"] += 1
+            if p_val < 0.50:
+                d_entry["questoes_criticas"].append(f"Q{ps['numero_fmt']} ({ps['p_pct']}% acerto)")
+            if maior_distrator_letra and maior_distrator_pct >= 30.0:
+                d_entry["distratores_alerta"].append(
+                    f"Q{ps['numero_fmt']}: {maior_distrator_pct}% marcaram {maior_distrator_letra} (Gab: {letra_gab})"
+                )
+
+        else:
+            # Questão Discursiva (FG ou Técnica)
+            notas_diss_q = []
+            for pa in provas_alunos:
+                r_obj = respostas_por_pa.get(pa.id, {}).get(pid)
+                if r_obj and getattr(r_obj, "nota", None) is not None:
+                    try:
+                        n10 = max(0.0, min(10.0, float(r_obj.nota)))
+                    except (ValueError, TypeError):
+                        n10 = 0.0
+                else:
+                    n10 = 0.0
+                notas_diss_q.append(n10 / 10.0)
+            media_q_01 = (sum(notas_diss_q) / float(len(notas_diss_q))) if notas_diss_q else 0.0
+            d_entry["qtd_diss"] += 1
+            d_entry["soma_diss_01"] += media_q_01
+            if media_q_01 < 0.50:
+                d_entry["questoes_criticas"].append(
+                    f"Q{item['numero_fmt']} Discursiva (Média {media_q_01 * 10.0:.1f}/10)"
+                )
+
+    # 4. Consolida o Ranking e Diagnóstico por Disciplina
+    ranking_disciplinas = []
+    for nome_d, d in disciplinas_agg.items():
+        taxa_bruta_pct = round((d["soma_p_bruto"] / d["qtd_obj"]) * 100.0, 1) if d["qtd_obj"] > 0 else None
+        taxa_validas_pct = round((d["soma_p_validas"] / d["qtd_obj_validas"]) * 100.0, 1) if d["qtd_obj_validas"] > 0 else taxa_bruta_pct
+        media_rpb = round(d["soma_rpb"] / d["qtd_rpb_calculado"], 4) if d["qtd_rpb_calculado"] > 0 else None
+        media_diss_pct = round((d["soma_diss_01"] / d["qtd_diss"]) * 100.0, 1) if d["qtd_diss"] > 0 else None
+        media_diss_10 = round((d["soma_diss_01"] / d["qtd_diss"]) * 10.0, 2) if d["qtd_diss"] > 0 else None
+
+        # Índice consolidado da disciplina (0 a 100%)
+        componentes_ind = []
+        if taxa_validas_pct is not None:
+            componentes_ind.append(taxa_validas_pct)
+        elif taxa_bruta_pct is not None:
+            componentes_ind.append(taxa_bruta_pct)
+        if media_diss_pct is not None:
+            componentes_ind.append(media_diss_pct)
+        indice_consolidado = round(sum(componentes_ind) / len(componentes_ind), 1) if componentes_ind else 0.0
+
+        if indice_consolidado < 50.0:
+            status_cod = "critico"
+            status_label = "Gargalo Crítico (< 50%)"
+            status_badge = "danger"
+            acao_sugerida = (
+                f"Prioridade alta de intervenção em {nome_d}: organizar plantão de monitoria, revisar metodologia ativa/PBL "
+                f"nos tópicos das questões {', '.join(d['questoes_criticas']) or 'avaliadas'} e aplicar lista diagnóstica de recuperação."
+            )
+        elif indice_consolidado < 70.0:
+            status_cod = "atencao"
+            status_label = "Atenção Pedagógica (50% a 69%)"
+            status_badge = "warning"
+            acao_sugerida = (
+                f"Desempenho intermediário em {nome_d}: reforçar em aula os conceitos associados aos distratores "
+                f"({'; '.join(d['distratores_alerta'][:2]) or 'itens de dificuldade média'}) e ampliar exercícios práticos."
+            )
+        else:
+            status_cod = "consolidado"
+            status_label = "Consolidada (≥ 70%)"
+            status_badge = "success"
+            acao_sugerida = (
+                f"Bom domínio da turma em {nome_d} ({indice_consolidado}%). Manter abordagem atual e compartilhar boas práticas no NDE."
+            )
+
+        ranking_disciplinas.append({
+            **d,
+            "taxa_bruta_pct": taxa_bruta_pct,
+            "taxa_validas_pct": taxa_validas_pct,
+            "media_rpb": media_rpb,
+            "media_diss_pct": media_diss_pct,
+            "media_diss_10": media_diss_10,
+            "indice_consolidado": indice_consolidado,
+            "status_cod": status_cod,
+            "status_label": status_label,
+            "status_badge": status_badge,
+            "acao_sugerida": acao_sugerida,
+        })
+
+    # Ordena disciplinas da mais crítica (menor índice) para a mais consolidada
+    ranking_disciplinas.sort(key=lambda x: (x["is_fg"], x["indice_consolidado"]))
+
+    # 5. Análise da Percepção / Sensação do Aluno (Parte V)
+    analise_sensacao = []
+    for item in estrutura.get("questoes_numeradas", []):
+        if item.get("secao") != "sensacao_aluno":
+            continue
+        p_obj = item["pergunta"]
+        pid = p_obj.id
+        texto_raw = p_obj.get_texto_com_feedback() or ""
+        linhas_t = [l.strip() for l in re.sub(r"<[^>]+>", " ", texto_raw).splitlines() if l.strip()]
+        pergunta_titulo = linhas_t[0] if linhas_t else f"Item de Percepção Q{item['numero_fmt']}"
+        opcoes_texto = {}
+        for l in linhas_t[1:]:
+            m_alt = re.match(r"^\(?([A-Ea-e])[\)\.\-]\s*(.*)$", l)
+            if m_alt:
+                opcoes_texto[m_alt.group(1).upper()] = m_alt.group(2).strip()
+
+        contagem = {"A": 0, "B": 0, "C": 0, "D": 0, "E": 0}
+        total_resp_item = 0
+        for pa in provas_alunos:
+            r_obj = respostas_por_pa.get(pa.id, {}).get(pid)
+            txt_r = ((r_obj.resposta_texto or "") if r_obj else "").strip().upper()
+            m_l = re.match(r"^\(?([A-E])\b", txt_r)
+            if m_l:
+                contagem[m_l.group(1)] += 1
+                total_resp_item += 1
+
+        opcoes_dist = []
+        opcao_predominante = None
+        maior_q = -1
+        for letra in ("A", "B", "C", "D", "E"):
+            q_l = contagem[letra]
+            pct_l = round((q_l / float(total_resp_item)) * 100.0, 1) if total_resp_item > 0 else 0.0
+            desc_op = opcoes_texto.get(letra) or f"Alternativa {letra}"
+            if q_l > maior_q and q_l > 0:
+                maior_q = q_l
+                opcao_predominante = f"{letra}) {desc_op} ({pct_l}%)"
+            opcoes_dist.append({
+                "letra": letra,
+                "descricao": desc_op,
+                "qtd": q_l,
+                "pct": pct_l,
+            })
+
+        analise_sensacao.append({
+            "numero": item["numero"],
+            "numero_fmt": item["numero_fmt"],
+            "pergunta_id": pid,
+            "titulo": pergunta_titulo,
+            "total_respostas": total_resp_item,
+            "opcao_predominante": opcao_predominante or "Sem respostas registradas",
+            "opcoes": opcoes_dist,
+        })
+
+    # 6. Motor de Recomendações Estratégicas Automáticas para a Coordenação de Curso
+    recomendacoes_automaticas = []
+
+    # 6.1 Diagnóstico de Disciplinas Críticas
+    disc_criticas = [d for d in ranking_disciplinas if d["status_cod"] == "critico"]
+    disc_atencao = [d for d in ranking_disciplinas if d["status_cod"] == "atencao"]
+    if disc_criticas:
+        nomes_crit = ", ".join(d["nome"] for d in disc_criticas)
+        recomendacoes_automaticas.append({
+            "eixo": "Intervenção Curricular Prioritária",
+            "prioridade": "Alta",
+            "cor": "danger",
+            "icone": "fa-exclamation-triangle",
+            "titulo": f"Gargalo de Aprendizagem identificado em {len(disc_criticas)} componente(s): {nomes_crit}",
+            "diagnostico": (
+                f"O índice médio de aproveitamento ficou abaixo de 50% em {nomes_crit}. "
+                f"Isso impacta diretamente a Nota de Componente Específico (NT_CE, que representa 75% da Nota Geral ENADE)."
+            ),
+            "acao_proposta": (
+                "Reunir os docentes responsáveis no NDE para revisar a abordagem prática dos tópicos das questões com menor taxa de acerto, "
+                "instituir monitoria dirigida no módulo e alinhar os problemas PBL com os objetivos dessas disciplinas."
+            ),
+        })
+    elif disc_atencao:
+        nomes_at = ", ".join(d["nome"] for d in disc_atencao)
+        recomendacoes_automaticas.append({
+            "eixo": "Aperfeiçoamento Curricular",
+            "prioridade": "Média",
+            "cor": "warning",
+            "icone": "fa-chart-line",
+            "titulo": f"Oportunidade de consolidação em {len(disc_atencao)} componente(s): {nomes_at}",
+            "diagnostico": (
+                f"As disciplinas {nomes_at} apresentam aproveitamento intermediário (entre 50% e 69%)."
+            ),
+            "acao_proposta": (
+                "Trabalhar em sala os distratores mais marcados pelos estudantes (erros conceituais recorrentes) "
+                "por meio de estudos de caso e simulados formativos."
+            ),
+        })
+
+    # 6.2 Assimetria entre Competência Objetiva e Competência Discursiva/Argumentativa
+    gap_fg_diss = round((media_no_fg - media_nd_fg) * 100.0, 1)
+    gap_ce_diss = round((media_no_ce - media_nd_ce) * 100.0, 1)
+    if media_nd_fg < 0.60 or media_nd_ce < 0.60 or gap_fg_diss >= 15.0 or gap_ce_diss >= 15.0:
+        recomendacoes_automaticas.append({
+            "eixo": "Competência Discursiva e Argumentação Técnica",
+            "prioridade": "Alta" if (media_nd_fg < 0.50 or media_nd_ce < 0.50) else "Média",
+            "cor": "info",
+            "icone": "fa-pen-fancy",
+            "titulo": "Necessidade de fortalecimento da escrita argumentativa e resolução discursiva",
+            "diagnostico": (
+                f"Média Discursiva de FG = {media_nd_fg:.4f} ({media_nd_fg * 10:.1f}/10) vs Objetiva FG = {media_no_fg:.4f}; "
+                f"Média Discursiva de CE = {media_nd_ce:.4f} ({media_nd_ce * 10:.1f}/10) vs Objetiva CE = {media_no_ce:.4f}. "
+                f"As questões discursivas somam 16,25% da nota final (8,75% em FG e 7,50% em CE)."
+            ),
+            "acao_proposta": (
+                "Incluir rubricas de argumentação técnica e síntese escrita nos fechamentos de sessões tutoriais (PBL) "
+                "e treinar respostas estruturadas (conceito + justificativa técnica + aplicação prática)."
+            ),
+        })
+
+    # 6.3 Qualidade Psicométrica e Calibração de Questões pelos Docentes
+    total_obj = fechamento["total_fg_obj"] + fechamento["total_ce_obj"]
+    total_validas = fechamento["v_fg"] + fechamento["v_ce"]
+    total_descons = total_obj - total_validas
+    taxa_validade_psico = round((total_validas / float(total_obj)) * 100.0, 1) if total_obj > 0 else 100.0
+    questoes_rpb_negativo = [q for q in auditoria_questoes if q["r_pb"] is not None and q["r_pb"] < 0]
+
+    if total_descons > 0:
+        recomendacoes_automaticas.append({
+            "eixo": "Qualidade de Elaboração Docente (Psicometria ENADE)",
+            "prioridade": "Alta" if (taxa_validade_psico < 65.0 or questoes_rpb_negativo) else "Média",
+            "cor": "primary",
+            "icone": "fa-Sliders-h" if not questoes_rpb_negativo else "fa-microscope",
+            "titulo": f"{total_descons} de {total_obj} questões objetivas ({100.0 - taxa_validade_psico:.1f}%) apresentaram baixo poder de discriminação (r_pb ≤ 0,19)",
+            "diagnostico": (
+                f"Foram mantidas {total_validas} questões válidas ({fechamento['v_fg']} em FG e {fechamento['v_ce']} em CE). "
+                + (
+                    f"Atenção especial para {len(questoes_rpb_negativo)} questão(ões) com r_pb negativo "
+                    f"({', '.join('Q' + q['numero_fmt'] for q in questoes_rpb_negativo)}), onde alunos de melhor desempenho erraram mais."
+                    if questoes_rpb_negativo
+                    else "Questões com p=0, p=1 ou r_pb ≤ 0,19 não diferenciam adequadamente os níveis de proficiência."
+                )
+            ),
+            "acao_proposta": (
+                "Promover oficina de revisão de itens no NDE utilizando a tabela de Auditoria de Distratores abaixo, "
+                "reformulando enunciados ambíguos e calibrando alternativas no formato asserção-razão e estudo de caso do ENADE."
+            ),
+        })
+
+    # 6.4 Acompanhamento Discente e Nivelamento
+    if alunos_prioritarios_monitoria:
+        recomendacoes_automaticas.append({
+            "eixo": "Acompanhamento Discente e Retenção",
+            "prioridade": "Alta" if faixas_alunos["critico"]["qtd"] > 0 else "Média",
+            "cor": "warning",
+            "icone": "fa-user-graduate",
+            "titulo": f"{len(alunos_prioritarios_monitoria)} estudante(s) abaixo de 0,60 ({faixas_alunos['critico']['qtd']} em faixa crítica < 0,40)",
+            "diagnostico": (
+                f"Representam {round((len(alunos_prioritarios_monitoria) / float(n_presentes)) * 100.0, 1) if n_presentes else 0}% "
+                f"dos avaliados e necessitam de plano individualizado de recuperação para elevar a média global do curso."
+            ),
+            "acao_proposta": (
+                "Encaminhar a relação nominal de estudantes em alerta para tutoria acadêmica/monitoria e "
+                "disponibilizar a Memória de Cálculo Individual no portal do aluno para estudo dirigido."
+            ),
+        })
+
+    # Dados serializáveis para os gráficos interativos (Chart.js) no frontend
+    chart_payload = {
+        "disciplinas": {
+            "labels": [d["nome"] for d in ranking_disciplinas],
+            "indices": [d["indice_consolidado"] for d in ranking_disciplinas],
+            "objetivas": [d["taxa_validas_pct"] if d["taxa_validas_pct"] is not None else 0 for d in ranking_disciplinas],
+            "discursivas": [d["media_diss_pct"] if d["media_diss_pct"] is not None else 0 for d in ranking_disciplinas],
+            "cores": [
+                "#dc3545" if d["status_cod"] == "critico" else ("#ffc107" if d["status_cod"] == "atencao" else "#198754")
+                for d in ranking_disciplinas
+            ],
+        },
+        "componentes": {
+            "labels": [
+                "Objetivas FG (NO_FG)",
+                "Discursiva FG (ND_FG)",
+                "Total FG (NT_FG)",
+                "Objetivas CE (NO_CE)",
+                "Discursiva CE (ND_CE)",
+                "Total CE (NT_CE)",
+                "Nota Geral (NT_Ger)",
+            ],
+            "valores_01": [
+                media_no_fg,
+                media_nd_fg,
+                media_nt_fg,
+                media_no_ce,
+                media_nd_ce,
+                media_nt_ce,
+                media_nt_ger,
+            ],
+            "valores_pct": [
+                round(media_no_fg * 100.0, 1),
+                round(media_nd_fg * 100.0, 1),
+                round(media_nt_fg * 100.0, 1),
+                round(media_no_ce * 100.0, 1),
+                round(media_nd_ce * 100.0, 1),
+                round(media_nt_ce * 100.0, 1),
+                round(media_nt_ger * 100.0, 1),
+            ],
+        },
+        "faixas": {
+            "labels": [
+                faixas_alunos["critico"]["titulo"],
+                faixas_alunos["atencao"]["titulo"],
+                faixas_alunos["proficiente"]["titulo"],
+                faixas_alunos["excelencia"]["titulo"],
+            ],
+            "valores": [
+                faixas_alunos["critico"]["qtd"],
+                faixas_alunos["atencao"]["qtd"],
+                faixas_alunos["proficiente"]["qtd"],
+                faixas_alunos["excelencia"]["qtd"],
+            ],
+        },
+    }
+
+    questoes_mais_erradas = sorted(auditoria_questoes, key=lambda q: q["p"])[:5]
+
+    return {
+        "prova_id": getattr(prova, "id", None),
+        "estrutura": estrutura,
+        "fechamento": fechamento,
+        "total_presentes": n_presentes,
+        "conceito_curso": conceito_curso,
+        "kpis": {
+            "media_nt_ger": media_nt_ger,
+            "media_nt_ger_10": round(media_nt_ger * 10.0, 2),
+            "media_nt_ger_pct": round(media_nt_ger * 100.0, 1),
+            "mediana_nt_ger": mediana_nt_ger,
+            "dp_nt_ger": dp_nt_ger,
+            "min_nt_ger": min_nt_ger,
+            "max_nt_ger": max_nt_ger,
+            "media_no_fg": media_no_fg,
+            "media_nd_fg": media_nd_fg,
+            "media_nt_fg": media_nt_fg,
+            "media_no_ce": media_no_ce,
+            "media_nd_ce": media_nd_ce,
+            "media_nt_ce": media_nt_ce,
+            "total_obj": total_obj,
+            "total_validas": total_validas,
+            "total_desconsideradas": total_descons,
+            "taxa_validade_psico": taxa_validade_psico,
+        },
+        "faixas_alunos": faixas_alunos,
+        "alunos_prioritarios_monitoria": alunos_prioritarios_monitoria,
+        "alunos_destaque": alunos_destaque,
+        "ranking_disciplinas": ranking_disciplinas,
+        "auditoria_questoes": auditoria_questoes,
+        "questoes_mais_erradas": questoes_mais_erradas,
+        "analise_sensacao": analise_sensacao,
+        "recomendacoes_automaticas": recomendacoes_automaticas,
+        "plano_melhorias": {
+            "parecer_geral": plano_salvo.get("parecer_geral") or "",
+            "acoes": plano_salvo.get("acoes") if isinstance(plano_salvo.get("acoes"), list) else [],
+            "atualizado_em": plano_salvo.get("atualizado_em") or "",
+            "autor_nome": plano_salvo.get("autor_nome") or "",
+        },
+        "chart_payload": chart_payload,
+        "chart_payload_json": json.dumps(chart_payload, ensure_ascii=False),
+    }
+
+
+def gerar_parecer_ia_coordenacao_unificada(prova, analytics: dict, user=None) -> dict:
+    """
+    Utiliza o LLM configurado no Mimir para gerar um Parecer Executivo da Coordenação / NDE
+    e um Plano de Ação de Melhoria Contínua do Curso baseado nas evidências estatísticas
+    e psicométricas da Avaliação Unificada. Possui fallback determinístico completo.
+    """
+    kpis = analytics["kpis"]
+    conceito = analytics["conceito_curso"]
+    resumo_disc = "\n".join(
+        f"- {d['nome']} (Docente: {d['professor_nome']}): Índice={d['indice_consolidado']}%, "
+        f"Acerto Válidas={d['taxa_validas_pct']}%, r_pb médio={d['media_rpb']}, Status={d['status_label']}"
+        for d in analytics["ranking_disciplinas"]
+    )
+    resumo_q_crit = "\n".join(
+        f"- Q{q['numero_fmt']} ({q['disciplina_painel']}): Acerto={q['p_pct']}%, r_pb={q['r_pb']}, "
+        f"Distrator mais marcado={q['maior_distrator_letra']} ({q['maior_distrator_pct']}%)"
+        for q in analytics["questoes_mais_erradas"]
+    )
+    resumo_sens = "\n".join(
+        f"- Q{s['numero_fmt']} ({s['titulo']}): Predominante = {s['opcao_predominante']}"
+        for s in analytics["analise_sensacao"]
+    )
+
+    # Constrói plano determinístico rico como base/fallback
+    acoes_padrao = []
+    for d in analytics["ranking_disciplinas"]:
+        if d["status_cod"] in ("critico", "atencao"):
+            acoes_padrao.append({
+                "disciplina": d["nome"],
+                "eixo": "Intervenção Pedagógica & Conteúdo",
+                "acao": d["acao_sugerida"],
+                "responsavel": d["professor_nome"],
+                "prazo": "30 dias",
+                "prioridade": "Alta" if d["status_cod"] == "critico" else "Média",
+                "status": "Planejada",
+            })
+    for rec in analytics["recomendacoes_automaticas"]:
+        acoes_padrao.append({
+            "disciplina": "Módulo / Curso Geral",
+            "eixo": rec["eixo"],
+            "acao": rec["acao_proposta"],
+            "responsavel": "Coordenação de Curso e NDE",
+            "prazo": "Semestre Atual",
+            "prioridade": rec["prioridade"],
+            "status": "Planejada",
+        })
+
+    parecer_fallback = (
+        f"PARECER PEDAGÓGICO DA COORDENAÇÃO DE CURSO — {getattr(prova, 'titulo', 'Avaliação Unificada')}\n\n"
+        f"1. SÍNTESE DOS RESULTADOS GERAIS:\n"
+        f"Foram avaliados {analytics['total_presentes']} estudante(s), obtendo-se Nota Geral Média (NT_Ger) de "
+        f"{kpis['media_nt_ger']:.4f} na escala 0 a 1 ({kpis['media_nt_ger_10']:.2f}/10), situando o módulo na "
+        f"{conceito['rotulo']}. Em Formação Geral (FG), a média foi NT_FG = {kpis['media_nt_fg']:.4f} "
+        f"(NO_FG = {kpis['media_no_fg']:.4f} e ND_FG = {kpis['media_nd_fg']:.4f}). No Componente Específico (CE), "
+        f"a média foi NT_CE = {kpis['media_nt_ce']:.4f} (NO_CE = {kpis['media_no_ce']:.4f} e ND_CE = {kpis['media_nd_ce']:.4f}).\n\n"
+        f"2. QUALIDADE PSICOMÉTRICA E CALIBRAÇÃO DOS ITENS:\n"
+        f"Do total de {kpis['total_obj']} questões objetivas, {kpis['total_validas']} ({kpis['taxa_validade_psico']}%) "
+        f"apresentaram índice de discriminação ponto-bisserial r_pb > 0,19 e foram validadas.\n\n"
+        f"3. DIAGNÓSTICO POR DISCIPLINA E ENCAMINHAMENTOS AO NDE:\n"
+        + (resumo_disc or "Sem disciplinas detalhadas.")
+        + "\n\n4. PLANO DE INTERVENÇÃO E MELHORIA CONTÍNUA:\n"
+        + "\n".join(f"- [{a['prioridade']}] {a['disciplina']}: {a['acao']}" for a in acoes_padrao[:6])
+    )
+
+    try:
+        from commons.services import get_llm
+        from langchain_core.prompts import ChatPromptTemplate
+        from langchain_core.output_parsers import StrOutputParser
+
+        llm = get_llm()
+        prompt = ChatPromptTemplate.from_messages([
+            (
+                "system",
+                "Você é um Coordenador de Curso Superior e especialista em Avaliação Institucional/ENADE. "
+                "Analise os indicadores psicométricos e de desempenho abaixo e retorne EXCLUSIVAMENTE um JSON válido "
+                "com as chaves: \"parecer_geral\" (string com análise executiva em 4 parágrafos para ata do NDE) e "
+                "\"acoes\" (lista de objetos com chaves: \"disciplina\", \"eixo\", \"acao\", \"responsavel\", \"prazo\", \"prioridade\", \"status\")."
+            ),
+            (
+                "user",
+                "Dados da Avaliação Unificada '{titulo}':\n"
+                "- Estudantes avaliados: {n}\n"
+                "- Nota Geral Média (NT_Ger 0..1): {nt_ger} ({conceito})\n"
+                "- Formação Geral: NO_FG={no_fg}, ND_FG={nd_fg}, NT_FG={nt_fg}\n"
+                "- Componente Específico: NO_CE={no_ce}, ND_CE={nd_ce}, NT_CE={nt_ce}\n"
+                "- Validade Psicométrica (r_pb > 0,19): {validas}/{total_obj} questões ({taxa_psico}%)\n"
+                "- Desempenho por Disciplina:\n{resumo_disc}\n"
+                "- Questões com Maior Índice de Erro e Distratores:\n{resumo_q_crit}\n"
+                "- Percepção / Sensação dos Alunos:\n{resumo_sens}\n"
+            ),
+        ])
+        chain = prompt | llm | StrOutputParser()
+        raw = chain.invoke({
+            "titulo": getattr(prova, "titulo", "Avaliação Unificada"),
+            "n": analytics["total_presentes"],
+            "nt_ger": f"{kpis['media_nt_ger']:.4f}",
+            "conceito": conceito["rotulo"],
+            "no_fg": f"{kpis['media_no_fg']:.4f}",
+            "nd_fg": f"{kpis['media_nd_fg']:.4f}",
+            "nt_fg": f"{kpis['media_nt_fg']:.4f}",
+            "no_ce": f"{kpis['media_no_ce']:.4f}",
+            "nd_ce": f"{kpis['media_nd_ce']:.4f}",
+            "nt_ce": f"{kpis['media_nt_ce']:.4f}",
+            "validas": kpis["total_validas"],
+            "total_obj": kpis["total_obj"],
+            "taxa_psico": kpis["taxa_validade_psico"],
+            "resumo_disc": resumo_disc or "N/A",
+            "resumo_q_crit": resumo_q_crit or "N/A",
+            "resumo_sens": resumo_sens or "N/A",
+        })
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if m:
+            parsed = json.loads(m.group(0))
+            if isinstance(parsed, dict) and parsed.get("parecer_geral"):
+                acoes_ia = parsed.get("acoes") if isinstance(parsed.get("acoes"), list) and parsed.get("acoes") else acoes_padrao
+                return {
+                    "success": True,
+                    "modo": "IA Generativa (Copiloto NDE/Coordenação)",
+                    "parecer_geral": str(parsed["parecer_geral"]).strip(),
+                    "acoes": acoes_ia,
+                }
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "modo": "Motor Analítico Psicométrico do Mimir",
+        "parecer_geral": parecer_fallback,
+        "acoes": acoes_padrao,
+    }
+
+
