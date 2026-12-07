@@ -4,26 +4,172 @@
 {% block mainContent %}
 <div class="container-fluid py-4">
     <!-- Cabeçalho -->
-    <div class="card shadow-sm mb-4">
-        <div class="card-header bg-primary text-white">
-            <div class="d-flex justify-content-between align-items-center">
+    <div class="card shadow-sm mb-4 border-0">
+        <div class="card-header {% if eh_coordenador %}bg-primary{% else %}bg-secondary{% endif %} text-white py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
-                    <h4 class="mb-0">
-                        <i class="fas fa-link me-2"></i>Gerenciar Alunos Vinculados
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        {% if eh_coordenador %}
+                        <span class="badge bg-warning text-dark"><i class="fas fa-crown me-1"></i>Coordenador do Assunto (Edição)</span>
+                        {% else %}
+                        <span class="badge bg-light text-dark"><i class="fas fa-eye me-1"></i>Usuário Vinculado (Somente Leitura)</span>
+                        {% endif %}
+                    </div>
+                    <h4 class="mb-0 fw-bold">
+                        <i class="fas fa-users-cog me-2"></i>Assunto: {{ assunto.nome }}
                     </h4>
-                    <p class="mb-0 mt-1">Assunto: {{ assunto.nome }}</p>
+                    <small class="text-white-50">
+                        Coordenador responsável: <strong>{{ assunto.user.get_full_name|default:assunto.user.username }}</strong>
+                    </small>
                 </div>
-                <div class="text-end">
-                    <span class="badge bg-light text-dark fs-6">
-                        {{ vinculos_ativos.count }} aluno(s) vinculado(s)
-                    </span>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <a href="{% url 'mimir:visualizarPerguntas' %}?assunto={{ assunto.id }}" class="btn btn-light btn-sm fw-bold">
+                        <i class="fas fa-database me-1 text-primary"></i>Ver Todas as Questões deste Assunto
+                    </a>
+                    <a href="{% url 'mimir:listarAssuntosVinculos' %}" class="btn btn-outline-light btn-sm">
+                        <i class="fas fa-arrow-left me-1"></i>Voltar
+                    </a>
                 </div>
             </div>
         </div>
     </div>
 
+    {% if not eh_coordenador %}
+    <div class="alert alert-info shadow-sm mb-4">
+        <i class="fas fa-info-circle me-2"></i>
+        <strong>Modo Somente Leitura:</strong> Você está vinculado a este assunto como <strong>Usuário</strong>. Você pode visualizar todos os conteúdos, problemas e questões deste assunto, mas apenas o coordenador (<strong>{{ assunto.user.get_full_name|default:assunto.user.username }}</strong>) pode fazer alterações.
+    </div>
+    {% endif %}
+
+    <!-- ====================================================================== -->
+    <!-- SEÇÃO 1: PROFESSORES / USUÁRIOS DO ASSUNTO (COORDENADOR + LEITURA)     -->
+    <!-- ====================================================================== -->
+    <div class="card shadow-sm mb-4 border-0 border-top border-4 border-primary">
+        <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold text-dark">
+                    <i class="fas fa-chalkboard-teacher text-primary me-2"></i>Professores com Acesso ao Assunto
+                </h5>
+                <small class="text-muted">
+                    O <strong>Coordenador</strong> tem permissão completa de edição; os demais <strong>Usuários</strong> vinculados têm acesso <strong>somente leitura</strong> e visualizam todas as questões e materiais deste assunto.
+                </small>
+            </div>
+            <span class="badge bg-primary rounded-pill">
+                1 Coordenador + {{ professores_vinculados|length }} Usuário(s) Leitura
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="row g-4">
+                <!-- Coluna Esquerda: Adicionar Professores (Somente Coordenador) -->
+                {% if eh_coordenador %}
+                <div class="col-lg-5">
+                    <div class="p-3 rounded border bg-light mb-3">
+                        <h6 class="fw-bold text-dark mb-2">
+                            <i class="fas fa-user-plus text-primary me-1"></i>Adicionar Professores (Somente Leitura)
+                        </h6>
+                        <form method="post" action="{% url 'mimir:gerenciarUsuariosAssunto' assunto.id %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="adicionar_usuarios">
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Selecione um ou mais professores:</label>
+                                <select name="usuarios_ids" class="form-select form-select-sm" multiple size="5" required>
+                                    {% for prof in professores_disponiveis %}
+                                    <option value="{{ prof.id }}">
+                                        {{ prof.get_full_name|default:prof.username }} ({{ prof.username }})
+                                    </option>
+                                    {% empty %}
+                                    <option value="" disabled>Todos os professores ativos já estão vinculados a este assunto.</option>
+                                    {% endfor %}
+                                </select>
+                                <div class="form-text">Segure Ctrl (ou Cmd) para selecionar vários professores de uma vez.</div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm fw-bold w-100" {% if not professores_disponiveis %}disabled{% endif %}>
+                                <i class="fas fa-plus me-1"></i>Vincular como Usuário (Somente Leitura)
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="p-3 rounded border bg-white">
+                        <h6 class="fw-bold text-dark mb-2 small text-uppercase">
+                            <i class="fas fa-pen text-secondary me-1"></i>Renomear Assunto (Somente Coordenador)
+                        </h6>
+                        <form method="post" action="{% url 'mimir:gerenciarUsuariosAssunto' assunto.id %}" class="input-group input-group-sm">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="atualizar_nome_assunto">
+                            <input type="text" name="nome_assunto" class="form-control" value="{{ assunto.nome }}" required>
+                            <button type="submit" class="btn btn-outline-primary fw-bold">Salvar Nome</button>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Coluna Direita: Lista do Coordenador e Professores Vinculados -->
+                <div class="{% if eh_coordenador %}col-lg-7{% else %}col-12{% endif %}">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Professor / Usuário</th>
+                                    <th>Permissão</th>
+                                    {% if eh_coordenador %}<th class="text-end">Ação</th>{% endif %}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="table-primary bg-opacity-10">
+                                    <td>
+                                        <div class="fw-bold text-dark">{{ assunto.user.get_full_name|default:assunto.user.username }}</div>
+                                        <small class="text-muted">@{{ assunto.user.username }}{% if assunto.user.email %} • {{ assunto.user.email }}{% endif %}</small>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-primary"><i class="fas fa-crown me-1"></i>Coordenador (Edição Total)</span>
+                                    </td>
+                                    {% if eh_coordenador %}
+                                    <td class="text-end text-muted small">Responsável</td>
+                                    {% endif %}
+                                </tr>
+                                {% for prof in professores_vinculados %}
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold text-dark">{{ prof.get_full_name|default:prof.username }}</div>
+                                        <small class="text-muted">@{{ prof.username }}{% if prof.email %} • {{ prof.email }}{% endif %}</small>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-secondary"><i class="fas fa-eye me-1"></i>Usuário (Somente Leitura)</span>
+                                    </td>
+                                    {% if eh_coordenador %}
+                                    <td class="text-end">
+                                        <form method="post" action="{% url 'mimir:removerUsuarioAssunto' assunto.id prof.id %}"
+                                              class="d-inline"
+                                              onsubmit="return confirm('Remover o acesso de {{ prof.get_full_name|default:prof.username|escapejs }} a este assunto?');">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-outline-danger btn-xs py-0 px-2 small">
+                                                <i class="fas fa-user-minus me-1"></i>Remover
+                                            </button>
+                                        </form>
+                                    </td>
+                                    {% endif %}
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="{% if eh_coordenador %}3{% else %}2{% endif %}" class="text-center text-muted py-3 small">
+                                        Nenhum outro professor vinculado como usuário somente leitura ainda.
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ====================================================================== -->
+    <!-- SEÇÃO 2: ALUNOS VINCULADOS AO ASSUNTO                                  -->
+    <!-- ====================================================================== -->
     <div class="row">
-        <!-- Formulário para Vincular Novos Alunos -->
+        {% if eh_coordenador %}
+        <!-- Formulário para Vincular Novos Alunos (Somente Coordenador) -->
         <div class="col-lg-5 mb-4">
             <div class="card shadow-sm h-100">
                 <div class="card-header bg-success text-white">
@@ -125,9 +271,10 @@
                 </div>
             </div>
         </div>
+        {% endif %}
 
         <!-- Lista de Alunos Vinculados -->
-        <div class="col-lg-7">
+        <div class="{% if eh_coordenador %}col-lg-7{% else %}col-12{% endif %}">
             <div class="card shadow-sm">
                 <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">
@@ -180,6 +327,7 @@
                                     </td>
                                     <td>
                                         <div class="btn-group btn-group-sm">
+                                            {% if eh_coordenador %}
                                             <button type="button" 
                                                     class="btn btn-outline-danger btn-remover-vinculo"
                                                     data-vinculo-id="{{ vinculo.id }}"
@@ -188,6 +336,7 @@
                                                     title="Remover vínculo">
                                                 <i class="fas fa-unlink"></i>
                                             </button>
+                                            {% endif %}
                                             {% if vinculo.aluno.email %}
                                             <a href="mailto:{{ vinculo.aluno.email }}" 
                                                class="btn btn-outline-primary"

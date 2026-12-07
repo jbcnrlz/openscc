@@ -46,6 +46,11 @@ def deleteFile(request):
     try:
         file_id = request.POST.get('file_id')
         file = Fontes.objects.get(id=file_id)
+        if not file.pode_editar(request.user):
+            return JsonResponse({
+                'status': 'error',
+                'message': 'Você não tem permissão para excluir esta fonte.'
+            }, status=403)
         file_url = file.fonte.url
         if not file_url:
             return JsonResponse({
@@ -173,7 +178,12 @@ def saveQuestion(request):
         or TiposDePergunta.objects.filter(descricao__icontains=tipo_nome).first()
         or TiposDePergunta.objects.first()
     )
-    ass = Assunto.objects.get(id=int(data['assunto']))
+    ass = get_object_or_404(Assunto, id=int(data['assunto']))
+    if not ass.pode_editar(request.user):
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Acesso somente leitura: apenas o coordenador do assunto pode adicionar novas questões a este assunto.'
+        }, status=403)
 
     from commons.services import normalizar_alternativas_questao
     enunciado_raw = (perguntaData.get('enunciado') or '').strip()
@@ -246,7 +256,7 @@ def generateQuestions(request):
                     'message': f"Ocorreu um erro ao gerar as perguntas: {str(e)}"
                 })
             
-            areas = Assunto.objects.filter(user=request.user)
+            areas = Assunto.coordenados_por(request.user)
             if not areas.exists():
                 return JsonResponse({
                     'status': 'erro',
@@ -294,14 +304,23 @@ def dashboardProfessor(request):
 @acesso_mimir_requerido
 @grupo_requerido('Professor')
 def visualizarFontes(request):
-    # Recupera as fontes do usuário ordenadas da mais recente para a mais antiga
-    sources_list = Fontes.objects.filter(user=request.user).order_by('-dataCriacao')
+    # Recupera as fontes acessíveis ao usuário (suas próprias + públicas de outros usuários)
+    sources_list = Fontes.acessiveis_para(request.user).select_related('user').order_by('-dataCriacao')
+    
+    # Filtro de visibilidade / escopo: todas | minhas | publicas
+    filtro_visibilidade = (request.GET.get('visibilidade') or 'todas').strip().lower()
+    if filtro_visibilidade == 'minhas':
+        sources_list = sources_list.filter(user=request.user)
+    elif filtro_visibilidade == 'publicas':
+        sources_list = sources_list.filter(visibilidade='publica')
+    elif filtro_visibilidade == 'privadas':
+        sources_list = sources_list.filter(user=request.user, visibilidade='privada')
     
     # Captura o termo de busca (se houver)
     query = request.GET.get('q')
     if query:
-        # Filtra pelo nome usando case-insensitive (icontains)
-        sources_list = sources_list.filter(nome__icontains=query)
+        # Filtra pelo nome ou descrição usando case-insensitive (icontains)
+        sources_list = sources_list.filter(Q(nome__icontains=query) | Q(descricao__icontains=query))
         
     # Paginação: 10 fontes por página
     paginator = Paginator(sources_list, 10)
@@ -319,7 +338,10 @@ def visualizarFontes(request):
     context = {
         'sources': sources,
         'query': query or '',
-        'total_fontes': paginator.count
+        'filtro_visibilidade': filtro_visibilidade,
+        'total_fontes': paginator.count,
+        'total_minhas': Fontes.objects.filter(user=request.user).count(),
+        'total_publicas': Fontes.objects.filter(visibilidade='publica').count(),
     }
     return render(request, "mimir/listarFontes.html", context)
 
@@ -348,6 +370,9 @@ def addFonte(request):
 
                 nome_base = (request.POST.get('nome') or os.path.splitext(arquivo_enviado.name)[0]).strip()
                 descricao_base = (request.POST.get('descricao') or '').strip()
+                visibilidade_base = (request.POST.get('visibilidade') or 'privada').strip().lower()
+                if visibilidade_base not in ('privada', 'publica'):
+                    visibilidade_base = 'privada'
 
                 if modo_pdf == 'recorte_unico':
                     intervalo_str = (request.POST.get('intervalo_unico') or '').strip()
@@ -366,6 +391,7 @@ def addFonte(request):
                         nome=nome_base,
                         descricao=descricao_base or f"Recorte extraído de '{arquivo_enviado.name}' ({resumo_pags}, {len(paginas)} página(s)).",
                         user=request.user,
+                        visibilidade=visibilidade_base,
                     )
                     nome_arq = f"recorte_{slugify(nome_base)[:40]}_{paginas[0]}_{paginas[-1]}{ext}"
                     nova_fonte.fonte.save(nome_arq, ContentFile(fatia_bytes))
@@ -389,6 +415,7 @@ def addFonte(request):
                             nome=f"{nome_base} (Livro Completo)",
                             descricao=descricao_base or f"Arquivo integral ({total_paginas} páginas).",
                             user=request.user,
+                            visibilidade=visibilidade_base,
                         )
                         nome_orig = f"completo_{slugify(nome_base)[:40]}.pdf"
                         fonte_orig.fonte.save(nome_orig, ContentFile(pdf_bytes))
@@ -414,6 +441,7 @@ def addFonte(request):
                             nome=titulo_cap[:200],
                             descricao=desc_cap or f"Capítulo fatiado de '{nome_base}' ({resumo_pags} • {len(paginas_cap)} pág.).",
                             user=request.user,
+                            visibilidade=visibilidade_base,
                         )
                         nome_arq = f"cap_{idx:02d}_{slugify(titulo_cap)[:40]}_{paginas_cap[0]}_{paginas_cap[-1]}{ext}"
                         nova_f.fonte.save(nome_arq, ContentFile(fatia_bytes))
@@ -458,10 +486,9 @@ def addFonte(request):
 @acesso_mimir_requerido
 @grupo_requerido('Professor')
 def updateFonte(request, fonte_id):
-    try:
-        fonte = Fontes.objects.get(id=fonte_id, user=request.user)
-    except Fontes.DoesNotExist:
-        messages.error(request, 'Fonte não encontrada ou você não tem permissão para editá-la.')
+    fonte = get_object_or_404(Fontes, id=fonte_id)
+    if not fonte.pode_editar(request.user):
+        messages.error(request, 'Apenas o usuário que fez o upload pode editar esta fonte.')
         return redirect('mimir:visualizarFontes')
     
     if request.method == 'POST':
@@ -476,6 +503,24 @@ def updateFonte(request, fonte_id):
         form = FontesForm(instance=fonte)
     
     return render(request, "mimir/cadastrarFonte.html", {"source": fonte, "form": form})
+
+
+@login_required(login_url='/login')
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def alternarVisibilidadeFonte(request, fonte_id):
+    """Alterna rapidamente uma fonte própria entre Pública e Privada."""
+    fonte = get_object_or_404(Fontes, id=fonte_id)
+    if not fonte.pode_editar(request.user):
+        messages.error(request, 'Apenas o usuário que enviou a fonte pode alterar sua visibilidade.')
+        return redirect('mimir:visualizarFontes')
+
+    fonte.visibilidade = 'publica' if fonte.visibilidade == 'privada' else 'privada'
+    fonte.save(update_fields=['visibilidade'])
+    lbl = 'Pública (visível para todos os usuários)' if fonte.is_publica else 'Privada (somente você)'
+    messages.success(request, f'Visibilidade da fonte "{fonte.nome}" alterada para {lbl}.')
+    return redirect(request.META.get('HTTP_REFERER', 'mimir:visualizarFontes'))
 
 @login_required(login_url='/login')
 @acesso_mimir_requerido
@@ -507,7 +552,7 @@ def deletarFonte(request, fonte_id):
 @acesso_mimir_requerido
 @grupo_requerido('Professor')
 def listarPerguntas(request):
-    perguntas = Pergunta.objects.all()
+    perguntas = Pergunta.objects.filter(assunto__in=Assunto.para_usuario(request.user)).select_related('assunto', 'tipoDePergunta')
     return render(request, "mimir/listarPerguntas.html", {"perguntas": perguntas})
 
 def _serializar_tipos_pergunta_meta() -> tuple[list, str]:
@@ -577,7 +622,11 @@ def gerarPerguntas(request):
             nivel_dificuldade = form.cleaned_data.get('nivel_dificuldade') or 'medio'
 
             if not assunto:
-                messages.error(request, 'Selecione um Assunto/Disciplina (ou digite o nome de um novo assunto) para classificar as questões.')
+                messages.error(request, 'Selecione um Assunto/Disciplina que você coordena (ou digite o nome de um novo assunto) para classificar as questões.')
+                return render(request, 'mimir/gerarPerguntas.html', context_retry)
+
+            if not assunto.pode_editar(request.user):
+                messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode gerar e salvar novas questões neste assunto.')
                 return render(request, 'mimir/gerarPerguntas.html', context_retry)
 
             if not any(quantidades.values()):
@@ -635,7 +684,7 @@ def gerarPerguntas(request):
                 context = {
                     'perguntas': iaResposta['perguntas'] if 'perguntas' in iaResposta else [],
                     'assunto': assunto,
-                    'assuntos_usuario': Assunto.objects.filter(user=request.user).order_by('nome'),
+                    'assuntos_usuario': Assunto.coordenados_por(request.user).order_by('nome'),
                     'tipos_pergunta': tipos,
                     'tipos_meta_json': tipos_meta_json,
                 }
@@ -692,10 +741,12 @@ def salvarPerguntasForm(request):
                     perguntas_com_erro.append(f"Pergunta #{pergunta_id}: Enunciado ou Assunto faltando.")
                     continue
 
-                assunto = (
-                    Assunto.objects.filter(id=assunto_id, user=request.user).first()
-                    or get_object_or_404(Assunto, id=assunto_id)
-                )
+                assunto = get_object_or_404(Assunto, id=assunto_id)
+                if not assunto.pode_editar(request.user):
+                    perguntas_com_erro.append(
+                        f"Pergunta #{pergunta_id}: Você tem acesso somente leitura ao assunto '{assunto.nome}'."
+                    )
+                    continue
 
                 # Localiza o TiposDePergunta de forma resiliente (por ID, nome exato, nome parcial ou fallback)
                 tipo_pergunta = None
@@ -772,7 +823,17 @@ def salvarPerguntasForm(request):
 @acesso_mimir_requerido
 @grupo_requerido('Professor')
 def visualizarPerguntasFonte(request, pID):
-    pergunta = get_object_or_404(Pergunta, id=pID)    
+    pergunta = get_object_or_404(Pergunta, id=pID)
+
+    # Verifica se o usuário tem acesso ao assunto da questão (coordenador ou usuário vinculado) ou é especialista com feedback
+    tem_acesso_assunto = pergunta.assunto.usuario_tem_acesso(request.user)
+    tem_feedback = pergunta.feedbacks.filter(especialista=request.user).exists()
+    if not (tem_acesso_assunto or tem_feedback):
+        messages.error(request, 'Você não tem permissão para visualizar questões deste assunto.')
+        return redirect('mimir:visualizarPerguntas')
+
+    pode_editar_pergunta = pergunta.assunto.pode_editar(request.user)
+    eh_usuario_leitura = pergunta.assunto.is_usuario_leitura(request.user)
 
     total_perguntas_assunto = Pergunta.objects.filter(assunto=pergunta.assunto).count()
     perguntas_mesmo_tipo = Pergunta.objects.filter(
@@ -780,17 +841,19 @@ def visualizarPerguntasFonte(request, pID):
         assunto=pergunta.assunto
     ).exclude(id=pergunta.id)[:5]
     
-    # NOVO: Carregar especialistas para o modal de feedback
+    # Carregar especialistas para o modal de feedback (somente para o coordenador)
     especialistas = User.objects.filter(
         is_active=True,
         groups__name='Especialista'
-    ).exclude(id=request.user.id).order_by('first_name', 'last_name')
+    ).exclude(id=request.user.id).order_by('first_name', 'last_name') if pode_editar_pergunta else User.objects.none()
     
     return render(request, "mimir/detalhesPergunta.html", {
         "pergunta": pergunta,
-        "total_perguntas_assunto" : total_perguntas_assunto,
-        "perguntas_mesmo_tipo" : perguntas_mesmo_tipo,
-        "especialistas": especialistas, # Adicionado ao contexto
+        "total_perguntas_assunto": total_perguntas_assunto,
+        "perguntas_mesmo_tipo": perguntas_mesmo_tipo,
+        "especialistas": especialistas,
+        "pode_editar_pergunta": pode_editar_pergunta,
+        "eh_usuario_leitura": eh_usuario_leitura,
     })
 
 # NOVO: View para receber o feedback direto da matriz da pergunta
@@ -800,6 +863,9 @@ def visualizarPerguntasFonte(request, pID):
 @grupo_requerido('Professor')
 def solicitarFeedbackPerguntaDireto(request, pergunta_id):
     pergunta = get_object_or_404(Pergunta, id=pergunta_id)
+    if not pergunta.assunto.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode solicitar revisões nesta questão.')
+        return redirect('mimir:visualizarPergunta', pID=pergunta.id)
     especialista_id = request.POST.get('especialista_id')
     mensagem = request.POST.get('mensagem', '')
     
@@ -900,11 +966,18 @@ def _normalizar_post_pergunta_objetiva(post_data):
 def editarPergunta(request, pID):
     garantir_tipos_pergunta_unificada()
     pergunta = get_object_or_404(Pergunta, id=pID)
+    if not pergunta.assunto.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode editar esta pergunta.')
+        return redirect('mimir:visualizarPergunta', pID=pergunta.id)
     
     if request.method == 'POST':
         post_normalizado = _normalizar_post_pergunta_objetiva(request.POST)
         form = PerguntaForm(request.user, post_normalizado, request.FILES, instance=pergunta)
         if form.is_valid():
+            assunto_sel = form.cleaned_data.get('assunto')
+            if assunto_sel and not assunto_sel.pode_editar(request.user):
+                messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode cadastrar novas perguntas nele.')
+                return redirect('mimir:visualizarPerguntas')
             try:
                 pergunta = form.save()
                 
@@ -997,6 +1070,12 @@ def deletarPergunta(request, pID):
         Pergunta, 
         id=pID
     )
+    if not pergunta.assunto.pode_editar(request.user):
+        msg_erro = 'Acesso somente leitura: apenas o coordenador do assunto pode excluir esta pergunta.'
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': msg_erro}, status=403)
+        messages.error(request, msg_erro)
+        return redirect('mimir:visualizarPergunta', pID=pergunta.id)
     
     if request.method == 'POST':
         try:
@@ -1063,8 +1142,8 @@ def criarProva(request):
     else:
         form = ProvaForm()
 
-    # Filtra assuntos do usuário atual
-    form.fields['assunto'].queryset = Assunto.objects.filter(user=request.user)
+    # Filtra assuntos acessíveis ao usuário atual (coordenados e vinculados)
+    form.fields['assunto'].queryset = Assunto.para_usuario(request.user).order_by('nome')
 
     context = {
         'form': form,
@@ -2195,8 +2274,8 @@ def criarAplicacaoProva(request, prova_id):
     # Garantir que a prova pertence ao professor
     prova = get_object_or_404(Prova, id=prova_id, user=request.user)
     
-    # Buscar assuntos do professor com contagem de alunos vinculados
-    assuntos_professor = Assunto.objects.filter(user=request.user)
+    # Buscar assuntos acessíveis ao professor com contagem de alunos vinculados
+    assuntos_professor = Assunto.para_usuario(request.user).order_by('nome')
     
     # Preparar os assuntos com a contagem de alunos
     assuntos_com_contagem = []
@@ -2471,11 +2550,11 @@ def editarParte(request, parte_id):
     try:
         parte = get_object_or_404(Parte, id=parte_id)
         
-        # Verificar se o usuário é o autor do problema
-        if parte.problema.assunto.user != request.user:
+        # Verificar se o usuário é o coordenador do assunto do problema
+        if not parte.problema.assunto.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Você não tem permissão para editar esta parte.'
+                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode editar esta parte.'
             }, status=403)
         
         novo_enunciado = request.POST.get('enunciado', '').strip()
@@ -2511,11 +2590,11 @@ def adicionarMidiaParte(request, parte_id):
     try:
         parte = get_object_or_404(Parte, id=parte_id)
         
-        # Verificar se o usuário é o autor do problema
-        if parte.problema.tema.usuario != request.user:
+        # Verificar se o usuário é o coordenador do assunto do problema
+        if not parte.problema.assunto.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Você não tem permissão para adicionar mídias a esta parte.'
+                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode adicionar mídias a esta parte.'
             }, status=403)
         
         arquivo = request.FILES.get('arquivo')
@@ -2575,11 +2654,11 @@ def excluirMidiaParte(request, midia_id):
     try:
         midia = get_object_or_404(MidiaParte, id=midia_id)
         
-        # Verificar se o usuário é o autor do problema
-        if midia.parte.problema.tema.usuario != request.user:
+        # Verificar se o usuário é o coordenador do assunto do problema
+        if not midia.parte.problema.assunto.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Você não tem permissão para excluir esta mídia.'
+                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode excluir esta mídia.'
             }, status=403)
         
         midia.delete()
@@ -2686,11 +2765,26 @@ def corrigirComIA(request):
 @grupo_requerido('Professor')
 def gerenciarVinculosAssunto(request, assunto_id):
     """
-    View para gerenciar alunos vinculados a um assunto
+    View para gerenciar professores (usuários somente leitura) e alunos vinculados a um assunto.
+    Coordenadores têm permissão total de alteração; usuários vinculados acessam em modo somente leitura.
     """
-    assunto = get_object_or_404(Assunto, id=assunto_id, user=request.user)
-    
+    assunto = get_object_or_404(Assunto, id=assunto_id)
+    if not assunto.usuario_tem_acesso(request.user):
+        messages.error(request, 'Você não tem permissão para acessar este assunto.')
+        return redirect('mimir:listarAssuntosVinculos')
+
+    eh_coordenador = assunto.pode_editar(request.user)
     vinculos_ativos = assunto.get_vinculos_ativos().select_related('aluno')
+    professores_vinculados = assunto.get_professores_vinculados()
+    professores_disponiveis = (
+        User.objects.filter(groups__name='Professor', is_active=True)
+        .exclude(id=assunto.user_id)
+        .exclude(id__in=professores_vinculados.values_list('id', flat=True))
+        .distinct()
+        .order_by('first_name', 'last_name', 'username')
+        if eh_coordenador
+        else User.objects.none()
+    )
     
     # Calcular estatísticas
     total_por_ano = {}
@@ -2704,6 +2798,10 @@ def gerenciarVinculosAssunto(request, assunto_id):
     anos_disponiveis = VinculoAlunoAssunto.ANO_CHOICES
     
     if request.method == 'POST':
+        if not eh_coordenador:
+            messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode alterar os vínculos.')
+            return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
         form = VincularMultiplosAlunosForm(request.POST, user=request.user)
         if form.is_valid():
             alunos = form.cleaned_data['alunos']
@@ -2723,11 +2821,14 @@ def gerenciarVinculosAssunto(request, assunto_id):
                 return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
     else:
         # Inicializar o formulário com o assunto atual
-        form = VincularMultiplosAlunosForm(user=request.user, initial={'assunto': assunto})
+        form = VincularMultiplosAlunosForm(user=request.user, initial={'assunto': assunto}) if eh_coordenador else None
     
     context = {
         'assunto': assunto,
+        'eh_coordenador': eh_coordenador,
         'vinculos_ativos': vinculos_ativos,
+        'professores_vinculados': professores_vinculados,
+        'professores_disponiveis': professores_disponiveis,
         'form': form,
         'total_por_ano': total_por_ano,
         'total_por_semestre': total_por_semestre,
@@ -2735,19 +2836,107 @@ def gerenciarVinculosAssunto(request, assunto_id):
     }
     return render(request, 'mimir/gerenciarVinculosAssunto.html', context)
 
+
+@login_required
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def gerenciarUsuariosAssunto(request, assunto_id):
+    """
+    Permite ao Coordenador do Assunto vincular outros professores (usuários com acesso somente leitura)
+    e opcionalmente atualizar o nome do assunto.
+    """
+    assunto = get_object_or_404(Assunto, id=assunto_id)
+    if not assunto.pode_editar(request.user):
+        messages.error(request, 'Apenas o coordenador do assunto pode gerenciar os usuários vinculados.')
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    acao = (request.POST.get('acao') or 'adicionar_usuarios').strip()
+    if acao == 'atualizar_nome_assunto':
+        novo_nome = (request.POST.get('nome_assunto') or '').strip()
+        if len(novo_nome) >= 2:
+            assunto.nome = novo_nome
+            assunto.save(update_fields=['nome'])
+            messages.success(request, f'Nome do assunto atualizado para "{novo_nome}"!')
+        else:
+            messages.error(request, 'Informe um nome válido para o assunto.')
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    usuarios_ids = request.POST.getlist('usuarios_ids')
+    if not usuarios_ids:
+        messages.warning(request, 'Selecione ao menos um professor/usuário para vincular ao assunto.')
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    novos_usuarios = User.objects.filter(id__in=usuarios_ids, is_active=True).exclude(id=assunto.user_id)
+    adicionados = 0
+    for u in novos_usuarios:
+        assunto.usuarios.add(u)
+        adicionados += 1
+
+    if adicionados > 0:
+        messages.success(
+            request,
+            f'{adicionados} usuário(s) vinculado(s) ao assunto "{assunto.nome}" com acesso somente leitura.'
+        )
+    return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+
+@login_required
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def removerUsuarioAssunto(request, assunto_id, usuario_id):
+    """Permite ao Coordenador do Assunto desvincular um professor (usuário somente leitura)."""
+    assunto = get_object_or_404(Assunto, id=assunto_id)
+    if not assunto.pode_editar(request.user):
+        messages.error(request, 'Apenas o coordenador do assunto pode remover usuários vinculados.')
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    usuario = get_object_or_404(User, id=usuario_id)
+    assunto.usuarios.remove(usuario)
+    messages.success(
+        request,
+        f'Usuário "{usuario.get_full_name() or usuario.username}" removido do assunto "{assunto.nome}".'
+    )
+    return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+
+@login_required
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def criarAssunto(request):
+    """Cria um novo assunto definindo o professor logado como o Coordenador do Assunto."""
+    nome = (request.POST.get('nome') or '').strip()
+    if len(nome) < 2:
+        messages.error(request, 'Informe um nome válido para o assunto (mínimo 2 caracteres).')
+        return redirect('mimir:listarAssuntosVinculos')
+
+    assunto, created = Assunto.objects.get_or_create(
+        user=request.user,
+        nome=nome,
+    )
+    if created:
+        messages.success(request, f'Assunto "{assunto.nome}" criado! Você é o coordenador deste assunto.')
+    else:
+        messages.info(request, f'Você já coordena um assunto com o nome "{assunto.nome}".')
+    return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto.id)
+
+
 @login_required
 @require_POST
 @acesso_mimir_requerido
 @grupo_requerido('Professor')
 def removerVinculo(request, vinculo_id):
     """
-    View para remover um vínculo via AJAX
+    View para remover um vínculo de aluno via AJAX (apenas Coordenador do Assunto)
     """
-    vinculo = get_object_or_404(
-        VinculoAlunoAssunto, 
-        id=vinculo_id, 
-        assunto__user=request.user
-    )
+    vinculo = get_object_or_404(VinculoAlunoAssunto, id=vinculo_id)
+    if not vinculo.assunto.pode_editar(request.user):
+        return JsonResponse({
+            'success': False,
+            'message': 'Acesso somente leitura: apenas o coordenador do assunto pode remover vínculos.'
+        }, status=403)
     
     try:
         vinculo.ativo = False
@@ -2769,22 +2958,27 @@ def removerVinculo(request, vinculo_id):
 @grupo_requerido('Professor')
 def listarAssuntosVinculos(request):
     """
-    View para listar todos os assuntos do professor com estatísticas de vínculos
+    View para listar todos os assuntos acessíveis ao professor (os que ele coordena com permissão de edição
+    e os que participa como usuário em modo somente leitura), com estatísticas de professores, questões e alunos.
     """
-    # Buscar assuntos do usuário atual (professor)
-    assuntos = Assunto.objects.filter(user=request.user).annotate(
-        total_alunos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True)),
-        total_vinculos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True))
+    assuntos_qs = Assunto.para_usuario(request.user).select_related('user').prefetch_related('usuarios').annotate(
+        total_alunos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True), distinct=True),
+        total_vinculos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True), distinct=True),
+        total_questoes=Count('pergunta', distinct=True),
     ).order_by('nome')
+
+    assuntos_coordenados_ids = set(Assunto.coordenados_por(request.user).values_list('id', flat=True))
+    total_coordenados = len([a for a in assuntos_qs if a.id in assuntos_coordenados_ids])
+    total_somente_leitura = len([a for a in assuntos_qs if a.id not in assuntos_coordenados_ids])
     
-    # Calcular estatísticas gerais
+    # Calcular estatísticas gerais considerando os assuntos acessíveis
     total_alunos_vinculados = User.objects.filter(
-        vinculos_assuntos__assunto__user=request.user,
+        vinculos_assuntos__assunto__in=assuntos_qs,
         vinculos_assuntos__ativo=True
     ).distinct().count()
     
     total_vinculos_ativos = VinculoAlunoAssunto.objects.filter(
-        assunto__user=request.user,
+        assunto__in=assuntos_qs,
         ativo=True
     ).count()
     
@@ -2792,7 +2986,10 @@ def listarAssuntosVinculos(request):
     ano_atual = timezone.now().year
     
     context = {
-        'assuntos': assuntos,
+        'assuntos': assuntos_qs,
+        'assuntos_coordenados_ids': assuntos_coordenados_ids,
+        'total_coordenados': total_coordenados,
+        'total_somente_leitura': total_somente_leitura,
         'total_alunos_vinculados': total_alunos_vinculados,
         'total_vinculos_ativos': total_vinculos_ativos,
         'ano_atual': ano_atual,
@@ -2863,6 +3060,10 @@ def criarPergunta(request):
         form = PerguntaForm(request.user, post_normalizado, request.FILES)
         
         if form.is_valid():
+            assunto_sel = form.cleaned_data.get('assunto')
+            if assunto_sel and not assunto_sel.pode_editar(request.user):
+                messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode cadastrar novas perguntas nele.')
+                return redirect('mimir:visualizarPerguntas')
             try:
                 pergunta = form.save()
                 
@@ -3172,9 +3373,9 @@ def deletarObjetivo(request, pk):
 def exportarProblemaComoFonte(request, problema_id):
     problema = get_object_or_404(Problema, id=problema_id)
     
-    # Validação de segurança
-    if problema.assunto.user != request.user:
-        messages.error(request, "Você não tem permissão para exportar este problema.")
+    # Validação de segurança: somente o coordenador do assunto pode exportar como fonte do problema
+    if not problema.assunto.pode_editar(request.user):
+        messages.error(request, "Acesso somente leitura: apenas o coordenador do assunto pode exportar este problema como fonte.")
         return redirect('mimir:problemaDetail', pk=problema.id)
         
     # Construção do texto estruturado
@@ -3234,8 +3435,8 @@ def painelTutorGrupo(request, grupo_id):
     """Painel onde o Tutor gerencia o grupo e os problemas."""
     grupo = get_object_or_404(PequenoGrupo, id=grupo_id)
     
-    # Validação: Só o tutor do grupo ou professor do assunto podem acessar
-    if not (request.user == grupo.tutor or request.user == grupo.assunto.user or request.user.is_superuser):
+    # Validação: Tutor do grupo, coordenador ou usuário vinculado ao assunto
+    if not (request.user == grupo.tutor or grupo.assunto.usuario_tem_acesso(request.user)):
         return redirect('mimir:acessoNegado')
         
     problemas = Problema.objects.filter(assunto=grupo.assunto).order_by('-criado_em')
@@ -3254,8 +3455,8 @@ def alternarLiberacaoParte(request, grupo_id, parte_id):
     grupo = get_object_or_404(PequenoGrupo, id=grupo_id)
     parte = get_object_or_404(Parte, id=parte_id)
     
-    # Validação de segurança
-    if not (request.user == grupo.tutor or request.user == grupo.assunto.user):
+    # Validação de segurança: tutor do grupo ou coordenador do assunto
+    if not (request.user == grupo.tutor or grupo.assunto.pode_editar(request.user)):
         return JsonResponse({'status': 'error', 'message': 'Permissão negada'}, status=403)
         
     liberacao, created = LiberacaoParte.objects.get_or_create(
@@ -3326,15 +3527,18 @@ def adicionarPerguntaAprendizado(request, grupo_id, parte_id):
 @login_required
 @grupo_requerido('Professor')
 def listarPequenosGrupos(request):
-    """View para o Professor listar e criar novos pequenos grupos."""
-    grupos = PequenoGrupo.objects.filter(assunto__user=request.user).order_by('-criado_em')
-    assuntos = Assunto.objects.filter(user=request.user)
+    """View para o Professor listar (todos os assuntos vinculados) e criar novos pequenos grupos (assuntos coordenados)."""
+    grupos = PequenoGrupo.objects.filter(assunto__in=Assunto.para_usuario(request.user)).order_by('-criado_em')
+    assuntos = Assunto.coordenados_por(request.user).order_by('nome')
     
     if request.method == 'POST':
         nome = request.POST.get('nome')
         assunto_id = request.POST.get('assunto_id')
         if nome and assunto_id:
-            assunto = get_object_or_404(Assunto, id=assunto_id, user=request.user)
+            assunto = get_object_or_404(Assunto, id=assunto_id)
+            if not assunto.pode_editar(request.user):
+                messages.error(request, "Apenas o coordenador do assunto pode criar grupos neste assunto.")
+                return redirect('mimir:listarPequenosGrupos')
             PequenoGrupo.objects.create(nome=nome, assunto=assunto)
             messages.success(request, f"Grupo '{nome}' criado com sucesso!")
         return redirect('mimir:listarPequenosGrupos')
@@ -3344,8 +3548,11 @@ def listarPequenosGrupos(request):
 @login_required
 @grupo_requerido('Professor')
 def gerenciarPequenoGrupo(request, grupo_id):
-    """View para o Professor vincular Tutor e Alunos ao grupo."""
-    grupo = get_object_or_404(PequenoGrupo, id=grupo_id, assunto__user=request.user)
+    """View para o Coordenador do Assunto vincular Tutor e Alunos ao grupo."""
+    grupo = get_object_or_404(PequenoGrupo, id=grupo_id)
+    if not grupo.assunto.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode gerenciar este grupo.')
+        return redirect('mimir:listarPequenosGrupos')
     tutores = User.objects.filter(groups__name='Tutor', is_active=True).order_by('first_name')
     alunos = User.objects.filter(groups__name='Aluno', is_active=True).order_by('first_name')
     
@@ -3404,11 +3611,13 @@ def dashboard_unificado(request):
     
     # Coleta de dados exclusiva para a Área do PROFESSOR
     if is_professor:
-        context['fontes_ativas'] = Fontes.objects.filter(user=user).count()
-        context['problemas_criados'] = Problema.objects.filter(assunto__user=user).count()
-        context['questoes_geradas'] = Pergunta.objects.filter(assunto__user=user).count()
-        context['provas_criadas'] = Prova.objects.filter(assunto__user=user).count()
-        context['ultimas_questoes'] = Pergunta.objects.all().order_by('-id')[:5]
+        assuntos_acessiveis_user = Assunto.para_usuario(user)
+        context['fontes_ativas'] = Fontes.acessiveis_para(user).count()
+        context['problemas_criados'] = Problema.objects.filter(assunto__in=assuntos_acessiveis_user).count()
+        context['questoes_geradas'] = Pergunta.objects.filter(assunto__in=assuntos_acessiveis_user).count()
+        context['provas_criadas'] = Prova.objects.filter(Q(user=user) | Q(assunto__in=assuntos_acessiveis_user)).distinct().count()
+        context['assuntos_acessiveis_count'] = assuntos_acessiveis_user.count()
+        context['ultimas_questoes'] = Pergunta.objects.filter(assunto__in=assuntos_acessiveis_user).order_by('-id')[:5]
         
     # Coleta de dados exclusiva para a Área do TUTOR
     if is_tutor:
@@ -4175,9 +4384,9 @@ def restaurarVersaoParte(request, historico_id):
         historico = get_object_or_404(HistoricoParte, id=historico_id)
         parte = historico.parte
         
-        # Verificar se o usuário tem permissão (Autor do problema)
-        if parte.problema.assunto.user != request.user:
-            return JsonResponse({'status': 'error', 'message': 'Acesso negado. Apenas o autor do problema pode restaurar versões.'}, status=403)
+        # Verificar se o usuário tem permissão (Coordenador do assunto)
+        if not parte.problema.assunto.pode_editar(request.user):
+            return JsonResponse({'status': 'error', 'message': 'Acesso somente leitura. Apenas o coordenador do assunto pode restaurar versões.'}, status=403)
 
         # Guarda a versão que estava na tela AGORA no histórico antes de a perder
         if parte.enunciado != historico.enunciado:
@@ -4739,9 +4948,9 @@ def buscarPerguntasBancoUnificadaAjax(request, prova_id):
     escopo = (request.GET.get('escopo') or 'todas').strip().lower()
     ordenacao = (request.GET.get('ordenacao') or 'recentes').strip().lower()
 
-    # Filtro de escopo (por padrão traz TODAS as questões do sistema)
+    # Filtro de escopo (no modo 'minhas', traz todas as questões de todos os assuntos vinculados ao professor)
     if escopo == 'minhas':
-        qs = qs.filter(assunto__user=request.user)
+        qs = qs.filter(assunto__in=Assunto.para_usuario(request.user))
     elif escopo == 'modulo' and assuntos_modulo_ids:
         q_mod = Q(assunto_id__in=assuntos_modulo_ids)
         for nm in nomes_modulo:
@@ -5831,7 +6040,9 @@ def inspecionarPdfFonteAjax(request):
             pdf_bytes = arquivo.read()
             nome_base = os.path.splitext(arquivo.name)[0]
         elif fonte_id:
-            fonte_obj = get_object_or_404(Fontes, id=fonte_id, user=request.user)
+            fonte_obj = get_object_or_404(Fontes, id=fonte_id)
+            if not fonte_obj.pode_visualizar(request.user):
+                return JsonResponse({'success': False, 'message': 'Você não tem permissão para acessar esta fonte privada.'}, status=403)
             with open(fonte_obj.fonte.path, 'rb') as f:
                 pdf_bytes = f.read()
             nome_base = fonte_obj.nome
@@ -5870,7 +6081,9 @@ def lerPaginaPdfFonteAjax(request):
             arquivo.seek(0)
             pdf_bytes = arquivo.read()
         elif fonte_id:
-            fonte_obj = get_object_or_404(Fontes, id=fonte_id, user=request.user)
+            fonte_obj = get_object_or_404(Fontes, id=fonte_id)
+            if not fonte_obj.pode_visualizar(request.user):
+                return JsonResponse({'success': False, 'message': 'Você não tem permissão para acessar esta fonte privada.'}, status=403)
             with open(fonte_obj.fonte.path, 'rb') as f:
                 pdf_bytes = f.read()
         else:
@@ -5890,7 +6103,10 @@ def fatiarFonteExistente(request, fonte_id):
     Permite abrir um arquivo PDF que já está no Banco de Fontes e fatiá-lo em capítulos
     ou extrair intervalos de páginas como novas Fontes independentes.
     """
-    fonte_origem = get_object_or_404(Fontes, id=fonte_id, user=request.user)
+    fonte_origem = get_object_or_404(Fontes, id=fonte_id)
+    if not fonte_origem.pode_visualizar(request.user):
+        messages.error(request, 'Você não tem permissão para acessar esta fonte privada.')
+        return redirect('mimir:visualizarFontes')
 
     if not fonte_origem.fonte.name.lower().endswith('.pdf'):
         messages.warning(request, 'Apenas fontes em formato PDF podem ser fatiadas por capítulos/páginas.')
@@ -5908,6 +6124,10 @@ def fatiarFonteExistente(request, fonte_id):
             fatias_lista = json.loads(fatias_json_str)
         except Exception:
             fatias_lista = []
+
+        visibilidade_fatias = (request.POST.get('visibilidade') or 'privada').strip().lower()
+        if visibilidade_fatias not in ('privada', 'publica'):
+            visibilidade_fatias = 'privada'
 
         criadas = 0
         for idx, fatia in enumerate(fatias_lista, 1):
@@ -5929,6 +6149,7 @@ def fatiarFonteExistente(request, fonte_id):
                 nome=titulo_cap[:200],
                 descricao=desc_cap or f"Capítulo extraído de '{fonte_origem.nome}' ({resumo_pags} • {len(paginas_cap)} pág.).",
                 user=request.user,
+                visibilidade=visibilidade_fatias,
             )
             nome_arq = f"cap_{idx:02d}_{slugify(titulo_cap)[:40]}_{paginas_cap[0]}_{paginas_cap[-1]}{ext}"
             nova_f.fonte.save(nome_arq, ContentFile(fatia_bytes))

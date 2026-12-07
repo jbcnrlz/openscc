@@ -540,6 +540,20 @@
                 <div class="nav-section">
                     <div class="nav-section-title">Gestão do Conhecimento</div>
                     <div class="nav-item">
+                        <a href="{% url 'mimir:listarAssuntosVinculos' %}" class="nav-link">
+                            <i class="fas fa-users-cog"></i>
+                            <span>Assuntos &amp; Acessos</span>
+                            <div class="nav-link-tooltip">Assuntos, Coordenadores e Usuários</div>
+                        </a>
+                    </div>
+                    <div class="nav-item">
+                        <a href="{% url 'mimir:visualizarFontes' %}" class="nav-link">
+                            <i class="fas fa-book-open"></i>
+                            <span>Banco de Fontes</span>
+                            <div class="nav-link-tooltip">Fontes Públicas e Privadas</div>
+                        </a>
+                    </div>
+                    <div class="nav-item">
                         <a href="{% url 'mimir:problemaList' %}" class="nav-link">
                             <i class="fas fa-brain"></i>
                             <span>Problemas</span>

@@ -91,18 +91,19 @@ class PerguntaForm(forms.ModelForm):
         # Chamar o super corretamente
         super().__init__(*args, **kwargs)
         
-        # Filtrar assuntos apenas do usuário logado
-        self.fields['assunto'].queryset = Assunto.objects.filter(user=user)
+        # Filtrar apenas assuntos que o usuário coordena (permissão de criação/edição)
+        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
         self.fields['tipoDePergunta'].queryset = TiposDePergunta.objects.all()
 
 class FontesForm(forms.ModelForm):
     class Meta:
         model = Fontes
-        fields = ['fonte','nome','descricao']
+        fields = ['fonte', 'nome', 'descricao', 'visibilidade']
         widgets = {
-            "nome": forms.TextInput(attrs={"class": "form-control",'accept': '.pdf'}),
+            "nome": forms.TextInput(attrs={"class": "form-control", 'accept': '.pdf'}),
             "descricao": forms.Textarea(attrs={"class": "form-control", "rows": 3}),
-            "fonte": forms.FileInput(attrs={"class": "form-control"})
+            "fonte": forms.FileInput(attrs={"class": "form-control"}),
+            "visibilidade": forms.Select(attrs={"class": "form-select"}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -150,11 +151,8 @@ class GeracaoPerguntasForm(forms.Form):
 
     def __init__(self, user, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['fontes_selecionadas'].queryset = Fontes.objects.filter(user=user).order_by('-dataCriacao')
-        assuntos_user = Assunto.objects.filter(user=user).order_by('nome')
-        if not assuntos_user.exists():
-            assuntos_user = Assunto.objects.all().order_by('nome')
-        self.fields['assunto'].queryset = assuntos_user
+        self.fields['fontes_selecionadas'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
+        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
 
 class GerarProblemaForm(forms.Form):
     tema = forms.ModelChoiceField(
@@ -208,11 +206,11 @@ class GerarProblemaForm(forms.Form):
         # Filtra os Temas do usuário logado (o model usa 'usuario')
         self.fields['tema'].queryset = Tema.objects.filter(usuario=user)
         
-        # Filtra as Fontes do usuário logado
-        self.fields['fontes'].queryset = Fontes.objects.filter(user=user)
+        # Filtra as Fontes acessíveis (próprias + públicas)
+        self.fields['fontes'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
         
-        # Filtra os Assuntos do usuário logado
-        self.fields['assunto'].queryset = Assunto.objects.filter(user=user)
+        # Filtra os Assuntos coordenados pelo usuário logado (permissão de escrita)
+        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
         
         self.fields['objetivos'].queryset = ObjetivosAprendizagem.objects.all()
     
@@ -262,7 +260,8 @@ class ProblemaForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if user:
             self.fields['tema'].queryset = Tema.objects.filter(usuario=user)
-            self.fields['fontes'].queryset = Fontes.objects.filter(user=user)
+            self.fields['fontes'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
+            self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
 
 class SolicitarFeedbackForm(forms.Form):
     """Form para solicitar feedback de especialista"""
@@ -360,10 +359,10 @@ class VinculoAlunoAssuntoForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         # Filtrar apenas usuários que são alunos
         self.fields['aluno'].queryset = User.objects.filter(groups__name='Aluno')
-        # Filtrar assuntos do usuário atual (professor)
+        # Filtrar assuntos coordenados pelo usuário atual (professor)
         if 'initial' in kwargs and 'user' in kwargs['initial']:
             user = kwargs['initial']['user']
-            self.fields['assunto'].queryset = Assunto.objects.filter(user=user)
+            self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
 
 class VincularMultiplosAlunosForm(forms.Form):
     assunto = forms.ModelChoiceField(
@@ -390,7 +389,7 @@ class VincularMultiplosAlunosForm(forms.Form):
         user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         if user:
-            self.fields['assunto'].queryset = Assunto.objects.filter(user=user)
+            self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
 
 class TemplateContextoForm(forms.ModelForm):
     class Meta:

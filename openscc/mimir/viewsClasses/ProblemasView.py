@@ -16,7 +16,18 @@ class ProblemaListView(LoginRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        return Problema.objects.filter(assunto__user=self.request.user)
+        return (
+            Problema.objects.filter(assunto__in=Assunto.para_usuario(self.request.user))
+            .select_related('assunto', 'assunto__user', 'tema')
+            .order_by('-criado_em')
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['assuntos_coordenados_ids'] = set(
+            Assunto.coordenados_por(self.request.user).values_list('id', flat=True)
+        )
+        return context
 
 class ProblemaDetailView(LoginRequiredMixin, DetailView):
     model = Problema
@@ -31,13 +42,12 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         # Obtém o objeto normalmente
         obj = super().get_object(queryset)
         
-        # Verifica as permissões
+        # Verifica as permissões: coordenador do assunto, usuário vinculado (somente leitura) ou especialista
         user = self.request.user
-        eh_autor = obj.assunto.user == user
-        # CORREÇÃO: Consulta os feedbacks diretamente a partir do objeto problema
+        tem_acesso_assunto = obj.assunto.usuario_tem_acesso(user)
         tem_feedback = obj.feedbacks.filter(especialista=user).exists()
         
-        if not (eh_autor or tem_feedback):            
+        if not (tem_acesso_assunto or tem_feedback):
             raise Http404("Problema não encontrado ou você não tem permissão para visualizá-lo.")
             
         return obj
@@ -50,10 +60,11 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         # Obter partes ordenadas
         partes = problema.partes.all().order_by('ordem')
         
-        # Verificar se o usuário é o autor do problema
-        eh_autor = problema.assunto.user == user
+        # Somente o coordenador do assunto (ou superuser) pode editar/alterar o problema
+        eh_autor = problema.assunto.pode_editar(user)
+        eh_usuario_leitura = problema.assunto.is_usuario_leitura(user)
         
-        # Obter lista de especialistas (apenas para autores)
+        # Obter lista de especialistas (apenas para coordenador do assunto)
         especialistas = User.objects.filter(
             is_active=True,
             groups__name='Especialista'
@@ -65,6 +76,7 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         context['regerar_form'] = RegerarParteForm(max_partes=partes.count()) if eh_autor else None
         context['especialistas'] = especialistas
         context['eh_autor'] = eh_autor
+        context['eh_usuario_leitura'] = eh_usuario_leitura
         context['user'] = user
         
         return context
@@ -191,6 +203,9 @@ class GerarProblemaView(LoginRequiredMixin, View):
 class RegerarParteView(LoginRequiredMixin, View):
     def get(self, request, problema_id, parte_ordem=None):
         problema = get_object_or_404(Problema, id=problema_id)
+        if not problema.assunto.pode_editar(request.user):
+            messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode regerar partes deste problema.')
+            return redirect('mimir:problemaDetail', pk=problema.id)
 
         if parte_ordem is None:
             parte_ordem = request.GET.get('parte_ordem')
@@ -224,7 +239,10 @@ class RegerarParteView(LoginRequiredMixin, View):
         return render(request, 'mimir/selecionarParteRegerar.html', context)
 
     def post(self, request, problema_id,parte_ordem=None):
-        problema = get_object_or_404(Problema, id=problema_id)        
+        problema = get_object_or_404(Problema, id=problema_id)
+        if not problema.assunto.pode_editar(request.user):
+            messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode alterar este problema.')
+            return redirect('mimir:problemaDetail', pk=problema.id)
         
         # Extrair texto do layout do assunto
         layout_instrucoes = ""
@@ -310,8 +328,17 @@ class ProblemaCreateView(LoginRequiredMixin, CreateView):
     form_class = ProblemaForm
     template_name = 'mimir/problemaForm.html'
     success_url = reverse_lazy('mimir:problemaList')
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
     
     def form_valid(self, form):
+        assunto = form.cleaned_data.get('assunto')
+        if assunto and not assunto.pode_editar(self.request.user):
+            messages.error(self.request, 'Apenas o coordenador do assunto pode criar novos problemas neste assunto.')
+            return redirect('mimir:problemaList')
         return super().form_valid(form)
     
 class ProblemaDeleteView(LoginRequiredMixin, DeleteView):
@@ -321,7 +348,7 @@ class ProblemaDeleteView(LoginRequiredMixin, DeleteView):
     context_object_name = 'problema'
 
     def get_queryset(self):
-        return Problema.objects.filter(tema__usuario=self.request.user)
+        return Problema.objects.filter(assunto__in=Assunto.coordenados_por(self.request.user))
 
     def delete(self, request, *args, **kwargs):
         messages.success(request, 'Problema excluído com sucesso!')
@@ -332,6 +359,11 @@ class ProblemaDeleteAjaxView(LoginRequiredMixin, View):
     
     def post(self, request, pk):
         problema = get_object_or_404(Problema, pk=pk)
+        if not problema.assunto.pode_editar(request.user):
+            return JsonResponse({
+                'success': False,
+                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode excluir este problema.'
+            }, status=403)
         
         try:
             problema_title = problema.titulo

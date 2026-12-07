@@ -67,7 +67,19 @@ User.add_to_class('get_assuntos_vinculados', get_assuntos_vinculados)
 User.add_to_class('get_vinculos_ativos', get_vinculos_ativos)
 
 class Assunto(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='assuntos_coordenados',
+        verbose_name='Coordenador do Assunto',
+    )
+    usuarios = models.ManyToManyField(
+        User,
+        related_name='assuntos_usuario',
+        blank=True,
+        verbose_name='Professores / Usuários Vinculados (Somente Leitura)',
+        help_text='Professores que podem visualizar os conteúdos e questões deste assunto em modo somente leitura.',
+    )
     nome = models.CharField(max_length=200, blank=False, null=False)
     layoutGuiaTutor = models.TextField(blank=True, null=True)
     # Substituindo layoutProblema (TextField) por um campo de arquivo
@@ -82,6 +94,55 @@ class Assunto(models.Model):
 
     def __str__(self):
         return self.nome
+
+    def is_coordenador(self, user) -> bool:
+        """Retorna True se o usuário é o coordenador (dono) do assunto ou superuser."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        return bool(getattr(user, 'is_superuser', False) or self.user_id == user.id)
+
+    def is_usuario_leitura(self, user) -> bool:
+        """Retorna True se o usuário está vinculado ao assunto como usuário (acesso somente leitura)."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_coordenador(user):
+            return False
+        return self.usuarios.filter(id=user.id).exists()
+
+    def usuario_tem_acesso(self, user) -> bool:
+        """Retorna True se o usuário é coordenador ou está vinculado ao assunto."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_coordenador(user):
+            return True
+        return self.usuarios.filter(id=user.id).exists()
+
+    def pode_editar(self, user) -> bool:
+        """Somente o coordenador do assunto (ou superuser) pode alterar o assunto e seus conteúdos."""
+        return self.is_coordenador(user)
+
+    def get_professores_vinculados(self):
+        """Retorna os professores/usuários vinculados em modo somente leitura (excluindo o coordenador)."""
+        return self.usuarios.exclude(id=self.user_id).order_by('first_name', 'last_name', 'username')
+
+    @classmethod
+    def para_usuario(cls, user):
+        """Retorna todos os assuntos acessíveis ao usuário (como coordenador ou usuário vinculado)."""
+        from django.db.models import Q
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        if getattr(user, 'is_superuser', False):
+            return cls.objects.all()
+        return cls.objects.filter(Q(user=user) | Q(usuarios=user)).distinct()
+
+    @classmethod
+    def coordenados_por(cls, user):
+        """Retorna apenas os assuntos nos quais o usuário é o coordenador (permissão de edição)."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        if getattr(user, 'is_superuser', False):
+            return cls.objects.all()
+        return cls.objects.filter(user=user)
     
     def get_alunos_vinculados(self, ano=None, semestre=None):
         """
@@ -332,14 +393,54 @@ class PapelTimbrado(models.Model):
     papelTimbrado = models.FileField(upload_to='papeis/')
 
 class Fontes(models.Model):
+    VISIBILIDADE_CHOICES = [
+        ('privada', 'Privada (Somente quem enviou)'),
+        ('publica', 'Pública (Todos os usuários)'),
+    ]
+
     fonte = models.FileField(upload_to='fontes/')
     nome = models.CharField(max_length=200, blank=False, null=False)
     dataCriacao = models.DateTimeField(auto_now_add=True)
     descricao = models.TextField(blank=True, null=True)
     user = models.ForeignKey('auth.User', on_delete=models.CASCADE, default=1)
+    visibilidade = models.CharField(
+        max_length=10,
+        choices=VISIBILIDADE_CHOICES,
+        default='privada',
+        verbose_name='Visibilidade',
+        help_text='Fontes públicas podem ser acessadas por todos os usuários; fontes privadas apenas por quem fez o upload.',
+    )
 
     def __str__(self):
         return self.nome
+
+    @property
+    def is_publica(self) -> bool:
+        return self.visibilidade == 'publica'
+
+    def pode_visualizar(self, user) -> bool:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if getattr(user, 'is_superuser', False):
+            return True
+        return self.user_id == user.id or self.visibilidade == 'publica'
+
+    def pode_editar(self, user) -> bool:
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if getattr(user, 'is_superuser', False):
+            return True
+        return self.user_id == user.id
+
+    @classmethod
+    def acessiveis_para(cls, user):
+        """Retorna todas as fontes que o usuário pode acessar (suas próprias + públicas de outros usuários)."""
+        from django.db.models import Q
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        if getattr(user, 'is_superuser', False):
+            return cls.objects.all()
+        return cls.objects.filter(Q(user=user) | Q(visibilidade='publica')).distinct()
 
 class Pergunta(models.Model):
     assunto = models.ForeignKey(Assunto, on_delete=models.CASCADE)

@@ -3,18 +3,30 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
 from ..models import Pergunta, Assunto, TiposDePergunta
 
+
 class PerguntasView(LoginRequiredMixin, ListView):
     model = Pergunta
     template_name = 'mimir/listarPerguntas.html'
     context_object_name = 'perguntas'
     paginate_by = 10
-    
-    def get_queryset(self):
-        qs = Pergunta.objects.all().select_related('assunto', 'assunto__user', 'tipoDePergunta').order_by('-id')
 
-        escopo = (self.request.GET.get('escopo') or 'todas').strip()
-        if escopo == 'minhas':
-            qs = qs.filter(assunto__user=self.request.user)
+    def get_assuntos_acessiveis(self):
+        return Assunto.para_usuario(self.request.user)
+
+    def get_queryset(self):
+        user = self.request.user
+        assuntos_acessiveis = self.get_assuntos_acessiveis()
+        qs = (
+            Pergunta.objects.filter(assunto__in=assuntos_acessiveis)
+            .select_related('assunto', 'assunto__user', 'tipoDePergunta')
+            .order_by('-id')
+        )
+
+        escopo = (self.request.GET.get('escopo') or 'todos').strip()
+        if escopo in ('minhas', 'coordenados'):
+            qs = qs.filter(assunto__in=Assunto.coordenados_por(user))
+        elif escopo == 'leitura':
+            qs = qs.filter(assunto__usuarios=user).exclude(assunto__user=user)
 
         search = (self.request.GET.get('search') or '').strip()
         assunto_id = (self.request.GET.get('assunto') or '').strip()
@@ -40,16 +52,23 @@ class PerguntasView(LoginRequiredMixin, ListView):
         if tipo_id.isdigit():
             qs = qs.filter(tipoDePergunta_id=int(tipo_id))
 
-        return qs
-    
+        return qs.distinct()
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        user = self.request.user
+        assuntos_acessiveis = self.get_assuntos_acessiveis()
+        assuntos_coordenados_ids = set(
+            Assunto.coordenados_por(user).values_list('id', flat=True)
+        )
         context['titulo'] = 'Banco de Perguntas'
         context['total_perguntas'] = self.get_queryset().count()
-        context['assuntos_filtro'] = Assunto.objects.all().order_by('nome')
+        context['assuntos_filtro'] = assuntos_acessiveis.order_by('nome')
+        context['assuntos_coordenados_ids'] = assuntos_coordenados_ids
+        context['pode_criar_questao'] = bool(user.is_superuser or assuntos_coordenados_ids)
         context['tipos_filtro'] = TiposDePergunta.objects.all().order_by('descricao')
         context['search_atual'] = (self.request.GET.get('search') or '').strip()
         context['assunto_atual'] = (self.request.GET.get('assunto') or '').strip()
         context['tipo_atual'] = (self.request.GET.get('tipo') or '').strip()
-        context['escopo_atual'] = (self.request.GET.get('escopo') or 'todas').strip()
+        context['escopo_atual'] = (self.request.GET.get('escopo') or 'todos').strip()
         return context
