@@ -71,12 +71,16 @@
                                     <a href="{% url 'mimir:problemaDetail' problema.pk %}" class="btn btn-outline-primary btn-sm me-1" title="Ver Detalhes">
                                         <i class="fas fa-eye"></i>
                                     </a>
+                                    {% if problema.assunto_id in assuntos_coordenados_ids or request.user.is_superuser %}
                                     <button class="btn btn-outline-danger btn-sm delete-btn" title="Excluir"
                                             data-problem-id="{{ problema.pk }}" 
                                             data-problem-title="{{ problema.titulo }}"
                                             data-problem-delete-url="{% url 'mimir:problemaDeleteAjax' problema.pk %}">
                                         <i class="fas fa-trash"></i>
                                     </button>
+                                    {% else %}
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary border" style="font-size: 0.7rem;">Leitura</span>
+                                    {% endif %}
                                 </td>
                             </tr>
                             {% endfor %}

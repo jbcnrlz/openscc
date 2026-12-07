@@ -1,12 +1,17 @@
 {% extends "mimirBase.html" %}
 
 {% block mainContent %}
-<div class="container mt-4">
+<div class="container mt-4 mb-5">
     <!-- Cabeçalho -->
-    <div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom">
-        <h2 class="h4 mb-0 text-dark fw-bold">
-            <i class="fas fa-file-alt me-2 text-primary"></i> Banco de Fontes Base
-        </h2>
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-2">
+        <div>
+            <h2 class="h4 mb-0 text-dark fw-bold">
+                <i class="fas fa-file-alt me-2 text-primary"></i> Banco de Fontes Base
+            </h2>
+            <small class="text-muted">
+                Fontes <strong>Públicas</strong> podem ser visualizadas e utilizadas por todos os usuários; fontes <strong>Privadas</strong> apenas por quem fez o upload.
+            </small>
+        </div>
         <div>
             <a href="{% url 'mimir:addFontes' %}" class="btn btn-primary btn-sm shadow-sm fw-bold">
                 <i class="fas fa-cut me-1"></i> Adicionar / Fatiar Fonte (PDF)
@@ -26,22 +31,30 @@
     </div>
     {% endif %}
 
-    <!-- Barra de Pesquisa e Filtros -->
+    <!-- Barra de Pesquisa e Filtros de Visibilidade -->
     <div class="card shadow-sm border-0 mb-4 bg-light">
         <div class="card-body">
             <form method="GET" action="{% url 'mimir:visualizarFontes' %}" class="row g-2 align-items-center">
-                <div class="col-md-9 col-sm-12">
+                <div class="col-md-6 col-sm-12">
                     <div class="input-group">
                         <span class="input-group-text bg-white border-end-0 text-muted">
                             <i class="fas fa-search"></i>
                         </span>
-                        <input type="text" name="q" class="form-control border-start-0 ps-0" 
-                               placeholder="Buscar fonte pelo nome..." value="{{ query }}">
+                        <input type="text" name="q" class="form-control border-start-0 ps-0"
+                               placeholder="Buscar fonte pelo nome ou descrição..." value="{{ query }}">
                     </div>
+                </div>
+                <div class="col-md-3 col-sm-12">
+                    <select name="visibilidade" class="form-select" onchange="this.form.submit()">
+                        <option value="todas" {% if filtro_visibilidade == 'todas' %}selected{% endif %}>Todas acessíveis</option>
+                        <option value="minhas" {% if filtro_visibilidade == 'minhas' %}selected{% endif %}>Minhas fontes ({{ total_minhas }})</option>
+                        <option value="publicas" {% if filtro_visibilidade == 'publicas' %}selected{% endif %}>Somente Públicas ({{ total_publicas }})</option>
+                        <option value="privadas" {% if filtro_visibilidade == 'privadas' %}selected{% endif %}>Minhas Privadas</option>
+                    </select>
                 </div>
                 <div class="col-md-3 col-sm-12 d-grid d-md-flex gap-2 justify-content-md-end">
                     <button type="submit" class="btn btn-primary shadow-sm fw-bold">Pesquisar</button>
-                    {% if query %}
+                    {% if query or filtro_visibilidade != 'todas' %}
                     <a href="{% url 'mimir:visualizarFontes' %}" class="btn btn-outline-secondary">Limpar</a>
                     {% endif %}
                 </div>
@@ -52,10 +65,10 @@
     <!-- Tabela de Resultados -->
     <div class="card shadow-sm border-0 mb-4">
         <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
-            <h5 class="card-title mb-0 fw-bold text-dark fs-6">Arquivos Cadastrados</h5>
-            <span class="badge bg-primary rounded-pill">{{ total_fontes }} encontrados</span>
+            <h5 class="card-title mb-0 fw-bold text-dark fs-6">Arquivos Acessíveis</h5>
+            <span class="badge bg-primary rounded-pill">{{ total_fontes }} encontrado(s)</span>
         </div>
-        
+
         <div class="card-body p-0">
             {% if sources %}
             <div class="table-responsive">
@@ -63,8 +76,9 @@
                     <thead class="table-light text-secondary small text-uppercase" style="letter-spacing: 0.05em;">
                         <tr>
                             <th class="ps-4">Nome da Fonte</th>
-                            <th>Descrição</th>
-                            <th>Data de Criação</th>
+                            <th>Visibilidade</th>
+                            <th>Proprietário</th>
+                            <th>Data</th>
                             <th class="text-end pe-4">Ações</th>
                         </tr>
                     </thead>
@@ -76,31 +90,67 @@
                                     <div class="bg-primary bg-opacity-10 text-primary p-2 rounded me-3">
                                         <i class="fas fa-file-pdf"></i>
                                     </div>
-                                    <span class="fw-bold text-dark">{{ source.nome }}</span>
+                                    <div>
+                                        <span class="fw-bold text-dark d-block">{{ source.nome }}</span>
+                                        <span class="text-muted small">{{ source.descricao|default:"Sem descrição"|truncatewords:12 }}</span>
+                                    </div>
                                 </div>
                             </td>
                             <td>
-                                <span class="text-muted small">{{ source.descricao|default:"Sem descrição"|truncatewords:10 }}</span>
+                                {% if source.is_publica %}
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">
+                                    <i class="fas fa-globe me-1"></i>Pública
+                                </span>
+                                {% else %}
+                                <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle">
+                                    <i class="fas fa-lock me-1"></i>Privada
+                                </span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="small text-muted">
+                                    {% if source.user_id == request.user.id %}
+                                        <strong class="text-primary">Você</strong>
+                                    {% else %}
+                                        {{ source.user.get_full_name|default:source.user.username }}
+                                    {% endif %}
+                                </span>
                             </td>
                             <td>
                                 <span class="text-muted small"><i class="far fa-calendar-alt me-1"></i> {{ source.dataCriacao|date:"d/m/Y H:i" }}</span>
                             </td>
                             <td class="text-end pe-4">
-                                <div class="btn-group btn-group-sm shadow-sm" role="group">
-                                    <a href="{{ source.fonte.url }}" target="_blank" class="btn btn-outline-primary" title="Abrir Arquivo">
+                                <div class="d-inline-flex gap-1 align-items-center">
+                                    <a href="{{ source.fonte.url }}" target="_blank" class="btn btn-outline-primary btn-sm" title="Abrir Arquivo">
                                         <i class="fas fa-external-link-alt"></i>
                                     </a>
                                     {% if source.fonte.name|lower|slice:"-4:" == ".pdf" %}
-                                    <a href="{% url 'mimir:fatiarFonteExistente' source.id %}" class="btn btn-outline-warning text-dark fw-semibold" title="Fatiar PDF em Capítulos / Intervalos">
+                                    <a href="{% url 'mimir:fatiarFonteExistente' source.id %}" class="btn btn-outline-warning btn-sm text-dark fw-semibold" title="Fatiar PDF em Capítulos / Intervalos">
                                         <i class="fas fa-cut"></i> Fatiar
                                     </a>
                                     {% endif %}
-                                    <a href="{% url 'mimir:updateFonte' source.id %}" class="btn btn-outline-secondary" title="Editar">
+                                    {% if source.user_id == request.user.id or request.user.is_superuser %}
+                                    <form method="post" action="{% url 'mimir:alternarVisibilidadeFonte' source.id %}" class="d-inline">
+                                        {% csrf_token %}
+                                        {% if source.is_publica %}
+                                        <button type="submit" class="btn btn-outline-secondary btn-sm" title="Tornar Privada (somente você)">
+                                            <i class="fas fa-lock"></i>
+                                        </button>
+                                        {% else %}
+                                        <button type="submit" class="btn btn-outline-success btn-sm" title="Tornar Pública (todos os usuários)">
+                                            <i class="fas fa-globe"></i>
+                                        </button>
+                                        {% endif %}
+                                    </form>
+                                    <a href="{% url 'mimir:updateFonte' source.id %}" class="btn btn-outline-secondary btn-sm" title="Editar">
                                         <i class="fas fa-edit"></i>
                                     </a>
-                                    <a href="{% url 'mimir:deletarFonte' source.id %}" class="btn btn-outline-danger" title="Excluir">
+                                    <a href="{% url 'mimir:deletarFonte' source.id %}" class="btn btn-outline-danger btn-sm" title="Excluir">
                                         <i class="fas fa-trash"></i>
                                     </a>
+                                    {% else %}
+                                    <span class="badge bg-light text-muted border small">Leitura</span>
+                                    {% endif %}
                                 </div>
                             </td>
                         </tr>
@@ -111,13 +161,13 @@
             {% else %}
             <div class="text-center py-5">
                 <i class="fas fa-folder-open fa-3x text-muted mb-3 opacity-50"></i>
-                {% if query %}
+                {% if query or filtro_visibilidade != 'todas' %}
                     <h5 class="text-dark">Nenhuma fonte encontrada</h5>
-                    <p class="text-muted small">Não encontramos nenhum arquivo contendo o termo "<strong>{{ query }}</strong>".</p>
-                    <a href="{% url 'mimir:visualizarFontes' %}" class="btn btn-outline-primary btn-sm mt-2">Limpar Pesquisa</a>
+                    <p class="text-muted small">Não encontramos nenhum arquivo para os filtros selecionados.</p>
+                    <a href="{% url 'mimir:visualizarFontes' %}" class="btn btn-outline-primary btn-sm mt-2">Limpar Filtros</a>
                 {% else %}
                     <h5 class="text-dark">Banco de Fontes Vazio</h5>
-                    <p class="text-muted small">Você ainda não enviou nenhum material base (PDF/TXT) para uso com a IA.</p>
+                    <p class="text-muted small">Você ainda não enviou nenhum material base (PDF/TXT) e não há fontes públicas disponíveis.</p>
                     <a href="{% url 'mimir:addFontes' %}" class="btn btn-primary btn-sm shadow-sm fw-bold mt-2">
                         <i class="fas fa-plus me-1"></i> Adicionar Primeiro Arquivo
                     </a>
@@ -131,43 +181,34 @@
         <div class="card-footer bg-white border-top py-3 d-flex justify-content-center">
             <nav aria-label="Navegação de páginas">
                 <ul class="pagination pagination-sm mb-0">
-                    <!-- Anterior -->
                     {% if sources.has_previous %}
                     <li class="page-item">
-                        <a class="page-link" href="?page={{ sources.previous_page_number }}{% if query %}&q={{ query }}{% endif %}" aria-label="Anterior">
-                            <span aria-hidden="true">&laquo; Anterior</span>
+                        <a class="page-link" href="?page={{ sources.previous_page_number }}{% if query %}&q={{ query }}{% endif %}{% if filtro_visibilidade %}&visibilidade={{ filtro_visibilidade }}{% endif %}">
+                            &laquo; Anterior
                         </a>
                     </li>
                     {% else %}
-                    <li class="page-item disabled">
-                        <span class="page-link" aria-hidden="true">&laquo; Anterior</span>
-                    </li>
+                    <li class="page-item disabled"><span class="page-link">&laquo; Anterior</span></li>
                     {% endif %}
 
-                    <!-- Números das Páginas -->
                     {% for num in sources.paginator.page_range %}
                         {% if sources.number == num %}
-                        <li class="page-item active" aria-current="page">
-                            <span class="page-link">{{ num }}</span>
-                        </li>
+                        <li class="page-item active"><span class="page-link">{{ num }}</span></li>
                         {% else %}
                         <li class="page-item">
-                            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query }}{% endif %}">{{ num }}</a>
+                            <a class="page-link" href="?page={{ num }}{% if query %}&q={{ query }}{% endif %}{% if filtro_visibilidade %}&visibilidade={{ filtro_visibilidade }}{% endif %}">{{ num }}</a>
                         </li>
                         {% endif %}
                     {% endfor %}
 
-                    <!-- Próximo -->
                     {% if sources.has_next %}
                     <li class="page-item">
-                        <a class="page-link" href="?page={{ sources.next_page_number }}{% if query %}&q={{ query }}{% endif %}" aria-label="Próximo">
-                            <span aria-hidden="true">Próxima &raquo;</span>
+                        <a class="page-link" href="?page={{ sources.next_page_number }}{% if query %}&q={{ query }}{% endif %}{% if filtro_visibilidade %}&visibilidade={{ filtro_visibilidade }}{% endif %}">
+                            Próxima &raquo;
                         </a>
                     </li>
                     {% else %}
-                    <li class="page-item disabled">
-                        <span class="page-link" aria-hidden="true">Próxima &raquo;</span>
-                    </li>
+                    <li class="page-item disabled"><span class="page-link">Próxima &raquo;</span></li>
                     {% endif %}
                 </ul>
             </nav>

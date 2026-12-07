@@ -16,18 +16,18 @@
             <a href="{% url 'mimir:problemaDetail' problema.pk %}" class="btn btn-outline-secondary me-2">
                 <i class="fas fa-arrow-left"></i> Voltar ao Problema
             </a>
-            {% if guia_tutor %}
+            {% if guia_tutor and pode_editar_assunto %}
             <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}" class="d-inline">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-warning">
                     <i class="fas fa-sync-alt"></i> Atualizar Guia
                 </button>
             </form>
-            {% endif %}
-            {% if guia_tutor %}
-                <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-outline-primary me-2">
-                    <i class="fas fa-edit"></i> Editar Guia
-                </a>
+            <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-outline-primary me-2">
+                <i class="fas fa-edit"></i> Editar Guia
+            </a>
+            {% elif not pode_editar_assunto %}
+            <span class="badge bg-secondary px-3 py-2"><i class="fas fa-eye me-1"></i>Somente Leitura</span>
             {% endif %}
         </div>
     </div>
@@ -72,7 +72,7 @@
                     <h5 class="card-title mb-0">Ações</h5>
                 </div>
                 <div class="card-body">
-                    {% if not guia_tutor %}
+                    {% if not guia_tutor and pode_editar_assunto %}
                     <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-success btn-sm w-100 mb-2">
@@ -116,12 +116,14 @@
                         <small class="text-muted">
                             Gerado em: {{ guia_tutor.criado_em|date:"d/m/Y H:i" }}
                         </small>
+                        {% if pode_editar_assunto %}
                         <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-warning btn-sm">
                                 <i class="fas fa-sync-alt"></i> Atualizar
                             </button>
                         </form>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -133,12 +135,16 @@
                     <p class="text-muted mb-4">
                         O Guia do Tutor fornece orientações detalhadas para facilitar a discussão do caso com os alunos.
                     </p>
+                    {% if pode_editar_assunto %}
                     <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-primary btn-lg">
                             <i class="fas fa-robot"></i> Gerar Guia do Tutor com IA
                         </button>
                     </form>
+                    {% else %}
+                    <span class="badge bg-secondary px-3 py-2">Apenas o coordenador do assunto pode gerar o Guia do Tutor</span>
+                    {% endif %}
                     <div class="mt-4">
                         <small class="text-muted">
                             O guia incluirá: interpretação de achados, aspectos fisiopatológicos, plano de cuidado e perguntas para discussão.
