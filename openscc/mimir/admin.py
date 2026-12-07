@@ -6,7 +6,24 @@ from .models import *
 # (substitua 'commons.services' pelo local correto caso tenha colocado em outro arquivo)
 from commons.services import processar_edital_business_logic, get_llm
 
-admin.site.register(Assunto)
+@admin.register(Assunto)
+class AssuntoAdmin(admin.ModelAdmin):
+    list_display = ('nome', 'user', 'qtd_usuarios_vinculados')
+    search_fields = ('nome', 'user__username', 'user__first_name', 'user__last_name')
+    filter_horizontal = ('usuarios',)
+
+    @admin.display(description="Professores / Usuários (Leitura)")
+    def qtd_usuarios_vinculados(self, obj):
+        return obj.usuarios.count()
+
+
+@admin.register(Fontes)
+class FontesAdmin(admin.ModelAdmin):
+    list_display = ('nome', 'user', 'visibilidade', 'dataCriacao')
+    list_filter = ('visibilidade', 'dataCriacao')
+    search_fields = ('nome', 'descricao', 'user__username', 'user__first_name')
+
+
 admin.site.register(TiposDePergunta)
 
 # ==========================================

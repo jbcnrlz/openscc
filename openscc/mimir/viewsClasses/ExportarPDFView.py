@@ -12,6 +12,8 @@ from ..models import Problema, Parte
 class ExportarProblemaPDFView(LoginRequiredMixin, View):
     def get(self, request, problema_id):
         problema = get_object_or_404(Problema, id=problema_id)
+        if not (problema.assunto.usuario_tem_acesso(request.user) or problema.feedbacks.filter(especialista=request.user).exists()):
+            return HttpResponse('Acesso negado.', status=403)
         partes = Parte.objects.filter(problema=problema).order_by('ordem')
         guia_tutor = getattr(problema, 'guia_tutor', None)
         
@@ -45,6 +47,8 @@ class ExportarProblemaPDFView(LoginRequiredMixin, View):
 class ExportarGuiaTutorPDFView(LoginRequiredMixin, View):
     def get(self, request, problema_id):
         problema = get_object_or_404(Problema, id=problema_id)
+        if not (problema.assunto.usuario_tem_acesso(request.user) or problema.feedbacks.filter(especialista=request.user).exists()):
+            return HttpResponse('Acesso negado.', status=403)
         guia_tutor = getattr(problema, 'guia_tutor', None)
         
         if not guia_tutor:
@@ -80,6 +84,8 @@ class ExportarGuiaTutorPDFView(LoginRequiredMixin, View):
 class ExportarCompletoPDFView(LoginRequiredMixin, View):
     def get(self, request, problema_id):
         problema = get_object_or_404(Problema, id=problema_id)
+        if not (problema.assunto.usuario_tem_acesso(request.user) or problema.feedbacks.filter(especialista=request.user).exists()):
+            return HttpResponse('Acesso negado.', status=403)
         partes = Parte.objects.filter(problema=problema).order_by('ordem')
         guia_tutor = getattr(problema, 'guia_tutor', None)
         
