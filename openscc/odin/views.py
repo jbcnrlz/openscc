@@ -107,7 +107,7 @@ def _build_executive_dashboard_context(
 
 class StudentRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Garante que o usuário logado seja um Aluno (ou superuser / autor de projeto IC)"""
-    login_url = 'login'
+    login_url = 'submission:login'
 
     def test_func(self):
         user = self.request.user
@@ -146,7 +146,7 @@ class StudentRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 # --- Mixin de Segurança ---
 class ProfessorRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Garante que o usuário esteja logado e seja da equipe/professor (ou coordenador/CEPE/superuser)"""
-    login_url = 'login'
+    login_url = 'submission:login'
 
     def test_func(self):
         user = self.request.user

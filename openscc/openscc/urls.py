@@ -13,7 +13,7 @@ urlpatterns = [
     path('login', RedirectView.as_view(url='login/', permanent=True)),
     
     # <-- ADICIONE ESTA LINHA AQUI (Antes do include do auth.urls) -->
-    path('accounts/login/', auth_views.LoginView.as_view(template_name='submission/login.html'), name='login'),
+    path('accounts/login/', auth_views.LoginView.as_view(template_name='submissao/login.html', redirect_authenticated_user=True), name='login'),
     
     path("accounts/", include("django.contrib.auth.urls")),
     path("mimir/", include("mimir.urls")),
