@@ -14,17 +14,17 @@ User.add_to_class('isTutor', isTutor)
 
 def isProfessor(self):
     """
-    Verifica se o usuário pertence a um grupo específico
+    Verifica se o usuário pertence ao grupo Professor
     """
-    return self.groups.filter(name="Professor").exists()
+    return self.groups.filter(models.Q(name__iexact="Professor") | models.Q(name__iexact="Professores")).exists()
 
 User.add_to_class('isProfessor', isProfessor)
 
 def isAluno(self):
     """
-    Verifica se o usuário pertence a um grupo específico
+    Verifica se o usuário pertence ao grupo Aluno
     """
-    return self.groups.filter(name="Aluno").exists()
+    return self.groups.filter(models.Q(name__iexact="Aluno") | models.Q(name__iexact="Alunos")).exists()
 
 User.add_to_class('isAluno', isAluno)
 
