@@ -106,20 +106,71 @@ def _build_executive_dashboard_context(
     return ctx
 
 class StudentRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
-    """Garante que o usuário logado seja um Aluno"""
-    login_url = '/admin/login/'
-    
+    """Garante que o usuário logado seja um Aluno (ou superuser / autor de projeto IC)"""
+    login_url = 'login'
+
     def test_func(self):
-        return self.request.user.isAluno()
+        user = self.request.user
+        if not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        if hasattr(user, 'isAluno') and user.isAluno():
+            return True
+        if user.groups.filter(Q(name__iexact='Aluno') | Q(name__iexact='Alunos')).exists():
+            return True
+        # Permite acesso caso o usuário já possua projetos de IC cadastrados como estudante
+        if ScientificProject.objects.filter(student=user).exists():
+            return True
+        return False
+
+    def handle_no_permission(self):
+        user = self.request.user
+        if not user.is_authenticated:
+            return super().handle_no_permission()
+        if (hasattr(user, 'isProfessor') and user.isProfessor()) or user.groups.filter(
+            name__in=['Professor', 'Coordenador', 'CEPE']
+        ).exists():
+            messages.info(
+                self.request,
+                'A página "Meus Projetos de IC" é exclusiva para Alunos. Você foi direcionado para o painel de Orientações.'
+            )
+            return redirect('odin:ic_advisor_list')
+        messages.warning(
+            self.request,
+            'Seu usuário ainda não está vinculado ao grupo "Aluno". Solicite o papel de Aluno no menu do seu perfil para acessar Projetos de IC.'
+        )
+        return redirect('odin:dashboard')
+
 
 # --- Mixin de Segurança ---
 class ProfessorRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
-    """Garante que o usuário esteja logado e seja da equipe/professor"""
-    login_url = '/admin/login/'
-    
+    """Garante que o usuário esteja logado e seja da equipe/professor (ou coordenador/CEPE/superuser)"""
+    login_url = 'login'
+
     def test_func(self):
-        # Regra de acesso: precisa ser professor para acessar as views de ODIN. O método isProfessor() é adicionado dinamicamente ao User via monkey patching no models.py
-        return self.request.user.isProfessor()
+        user = self.request.user
+        if not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        if hasattr(user, 'isProfessor') and user.isProfessor():
+            return True
+        return user.groups.filter(
+            Q(name__iexact='Professor')
+            | Q(name__iexact='Coordenador')
+            | Q(name__iexact='CEPE')
+        ).exists()
+
+    def handle_no_permission(self):
+        user = self.request.user
+        if not user.is_authenticated:
+            return super().handle_no_permission()
+        messages.warning(
+            self.request,
+            'Acesso restrito a Professores/Coordenadores.'
+        )
+        return redirect('odin:dashboard')
 
 # --- 1. Dashboard ---
 class DashboardView(LoginRequiredMixin, TemplateView):
