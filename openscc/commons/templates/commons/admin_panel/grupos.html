@@ -1,0 +1,80 @@
+{% extends "commons/admin_panel/base_admin.html" %}
+
+{% block adminTitle %}Gestão de Grupos{% endblock %}
+
+{% block adminContent %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h2 class="fw-bold text-dark mb-1"><i class="fas fa-layer-group text-primary me-2"></i>Grupos de Usuários</h2>
+        <p class="text-muted mb-0">Crie, renomeie ou remova grupos e visualize os apps autorizados para cada um.</p>
+    </div>
+    <a href="{% url 'commons:gerenciar_acesso_apps' %}" class="btn btn-outline-primary fw-semibold">
+        <i class="fas fa-shield-alt me-1"></i> Configurar Acesso aos Apps
+    </a>
+</div>
+
+<div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card-body">
+        <form method="post" class="row g-2 align-items-center">
+            {% csrf_token %}
+            <input type="hidden" name="acao" value="criar">
+            <div class="col-auto fw-semibold text-dark">Novo grupo:</div>
+            <div class="col-sm-5 col-md-4">
+                <input type="text" name="name" class="form-control form-control-sm" placeholder="Ex: Professor, Aluno, Coordenador, CEPE, Secretaria" required>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+                    <i class="fas fa-plus me-1"></i> Criar Grupo
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th class="ps-4">Nome do Grupo</th>
+                    <th class="text-center">Usuários</th>
+                    <th>Apps Autorizados</th>
+                    <th class="text-end pe-4">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for g in grupos %}
+                <tr>
+                    <td class="ps-4 fw-bold text-dark">{{ g.name }}</td>
+                    <td class="text-center"><span class="badge bg-secondary rounded-pill">{{ g.total_usuarios }}</span></td>
+                    <td>
+                        {% for app in g.apps_autorizados.all %}
+                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle me-1">{{ app.display_name }}</span>
+                        {% empty %}
+                            <span class="text-muted small">Nenhum app vinculado</span>
+                        {% endfor %}
+                    </td>
+                    <td class="text-end pe-4">
+                        <form method="post" class="d-inline-flex gap-1 align-items-center me-2">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="renomear">
+                            <input type="hidden" name="group_id" value="{{ g.id }}">
+                            <input type="text" name="name" value="{{ g.name }}" class="form-control form-control-sm" style="width: 150px;" required>
+                            <button type="submit" class="btn btn-sm btn-outline-primary" title="Renomear"><i class="fas fa-save"></i></button>
+                        </form>
+                        <form method="post" class="d-inline" onsubmit="return confirm('Remover o grupo {{ g.name|escapejs }}?');">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="excluir">
+                            <input type="hidden" name="group_id" value="{{ g.id }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir"><i class="fas fa-trash-alt"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="text-center py-4 text-muted">Nenhum grupo cadastrado.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

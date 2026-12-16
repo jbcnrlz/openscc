@@ -8,15 +8,17 @@ from decimal import Decimal
 # Create your models here.
 def isMembroAutorizado(self):
     """
-    Verifica se o usuário pertence a um dos grupos autorizados
+    Verifica dinamicamente se o usuário pertence a um grupo autorizado para o Mimir.
     """
-    return self.groups.filter(name__in=["Professor", "Aluno"]).exists()
+    from commons.access import user_can_access_app
+    return user_can_access_app(self, "mimir")
 
 def isMembroAutorizadoOdin(self):
     """
-    Verifica se o usuário pertence a um dos grupos autorizados para Odin
+    Verifica dinamicamente se o usuário pertence a um grupo autorizado para o Odin.
     """
-    return self.groups.filter(name__in=["Professor", "Coordenador", "Aluno"]).exists()
+    from commons.access import user_can_access_app
+    return user_can_access_app(self, "odin")
 
 User.add_to_class('isMembroAutorizado', isMembroAutorizado)
 User.add_to_class('isMembroAutorizadoOdin', isMembroAutorizadoOdin)

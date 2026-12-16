@@ -16,6 +16,7 @@ urlpatterns = [
     path('accounts/login/', auth_views.LoginView.as_view(template_name='submissao/login.html', redirect_authenticated_user=True), name='login'),
     
     path("accounts/", include("django.contrib.auth.urls")),
+    path("", include("commons.urls")),
     path("mimir/", include("mimir.urls")),
     path('odin/', include('odin.urls')),
     path("", include("submission.urls")),

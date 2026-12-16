@@ -253,6 +253,33 @@
                         </div>
                     </div>
                 </div>
+
+                {% if can_manage_app_access %}
+                <div class="col-md-6 col-lg-4">
+                    <div class="card feature-card h-100 shadow-sm border-0 border-top border-dark border-4">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <div class="d-flex align-items-center mb-3">
+                                <div class="feature-icon bg-dark bg-opacity-10 p-3 rounded-circle me-3"><i class="fas fa-tools text-dark"></i></div>
+                                <div>
+                                    <h5 class="card-title mb-0 fw-bold text-dark">Administração</h5>
+                                    <span class="badge bg-light text-secondary border">IA, Editais, Usuários &amp; Apps</span>
+                                </div>
+                            </div>
+                            <p class="card-text text-muted small">Troque modelos LLM em tempo real, cadastre editais PD&amp;I, aprove acessos e gerencie todos os módulos sem abrir o /admin.</p>
+                            <div class="mt-auto d-grid gap-2">
+                                <a href="{% url 'commons:admin_hub' %}" class="btn btn-dark text-white fw-bold shadow-sm">
+                                    <i class="fas fa-tools me-1"></i> Painel Administrativo
+                                </a>
+                                <div class="btn-group w-100 shadow-sm">
+                                    <a href="{% url 'commons:admin_modelos_llm' %}" class="btn btn-outline-primary btn-sm">Modelos IA</a>
+                                    <a href="{% url 'commons:admin_editais' %}" class="btn btn-outline-secondary btn-sm">Editais</a>
+                                    <a href="{% url 'commons:gerenciar_acesso_apps' %}" class="btn btn-outline-dark btn-sm">Apps</a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
                 
             </div>
         </div>

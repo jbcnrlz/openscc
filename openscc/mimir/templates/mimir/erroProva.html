@@ -7,21 +7,62 @@
         <div class="col-lg-6 col-md-8">
             <!-- Card de Erro -->
             <div class="card shadow-sm border-0">
-                <div class="card-header bg-danger text-white text-center py-4">
+                <div class="card-header {% if erro_seb %}bg-dark{% else %}bg-danger{% endif %} text-white text-center py-4">
                     <div class="error-icon mb-3">
-                        <i class="fas fa-exclamation-triangle fa-4x"></i>
+                        {% if erro_seb %}
+                            <i class="fas fa-shield-alt fa-4x text-warning"></i>
+                        {% else %}
+                            <i class="fas fa-exclamation-triangle fa-4x"></i>
+                        {% endif %}
                     </div>
-                    <h3 class="card-title mb-0">Não foi possível acessar a prova</h3>
+                    <h3 class="card-title mb-0">
+                        {% if erro_seb %}
+                            Acesso Exclusivo via Safe Exam Browser (SEB)
+                        {% else %}
+                            Não foi possível acessar a prova
+                        {% endif %}
+                    </h3>
                 </div>
                 
                 <div class="card-body text-center py-5">
                     <!-- Ícone e Mensagem Principal -->
                     <div class="mb-4">
-                        <i class="fas fa-ban fa-3x text-danger mb-3"></i>
+                        {% if erro_seb %}
+                            <i class="fas fa-lock fa-3x text-danger mb-3"></i>
+                        {% else %}
+                            <i class="fas fa-ban fa-3x text-danger mb-3"></i>
+                        {% endif %}
                         <h4 class="text-danger mb-3">{{ mensagem }}</h4>
-                        <p class="text-muted">
-                            Entre em contato com o professor caso acredite que isto seja um erro.
-                        </p>
+                        {% if erro_seb %}
+                            <p class="text-muted">
+                                O seu cronômetro <strong>não foi iniciado</strong>. Para realizar esta prova digitalmente, abra-a através do <strong>Safe Exam Browser</strong> usando uma das opções abaixo:
+                            </p>
+                            {% if seb_urls %}
+                            <div class="d-flex flex-wrap justify-content-center gap-2 my-4">
+                                <a href="{{ seb_urls.seb_launch_url }}" class="btn btn-danger btn-lg fw-bold shadow-sm px-4">
+                                    <i class="fas fa-shield-alt me-2"></i> Abrir no Safe Exam Browser
+                                </a>
+                                <a href="{{ seb_urls.download_url }}" class="btn btn-outline-dark btn-lg fw-semibold shadow-sm px-4">
+                                    <i class="fas fa-download me-2"></i> Baixar Configuração (.seb)
+                                </a>
+                            </div>
+                            <div class="alert alert-light border text-start small mx-auto" style="max-width: 540px;">
+                                <div class="fw-bold text-dark mb-2"><i class="fas fa-list-ol text-primary me-1"></i> Como abrir a prova:</div>
+                                <ol class="mb-2 ps-3">
+                                    <li>Certifique-se de que o <strong>Safe Exam Browser (SEB)</strong> está instalado neste computador.</li>
+                                    <li>Clique em <strong>Abrir no Safe Exam Browser</strong> ou baixe o arquivo <code>.seb</code> e dê um duplo clique nele.</li>
+                                    <li>Faça login com seu usuário dentro do SEB para iniciar a avaliação com segurança.</li>
+                                </ol>
+                                <a href="https://safeexambrowser.org/download_en.html" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none">
+                                    <i class="fas fa-external-link-alt me-1"></i> Não tem o Safe Exam Browser? Baixar no site oficial
+                                </a>
+                            </div>
+                            {% endif %}
+                        {% else %}
+                            <p class="text-muted">
+                                Entre em contato com o professor caso acredite que isto seja um erro.
+                            </p>
+                        {% endif %}
                     </div>
 
                     <!-- Informações Adicionais (se disponíveis) -->
@@ -74,6 +115,9 @@
                     <!-- Ações -->
                     <div class="mt-5">
                         <div class="d-grid gap-2 d-md-flex justify-content-md-center">
+                            <a href="{% url 'mimir:listarProvasDisponiveis' %}" class="btn btn-outline-primary btn-lg">
+                                <i class="fas fa-clipboard-list me-2"></i>Minhas Provas
+                            </a>
                             <a href="{% url 'mimir:dashboardAluno' %}" class="btn btn-primary btn-lg">
                                 <i class="fas fa-home me-2"></i>Voltar ao Dashboard
                             </a>

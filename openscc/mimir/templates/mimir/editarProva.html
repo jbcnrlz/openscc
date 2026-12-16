@@ -45,6 +45,28 @@
                                 {{ form.assunto }}
                                 <div class="form-text small text-muted">Aviso: Alterar o assunto pode mudar a lista de questões disponíveis no painel lateral.</div>
                             </div>
+                            <div class="col-12">
+                                <div class="p-3 rounded-3 border border-primary border-opacity-25 bg-primary bg-opacity-10">
+                                    <div class="form-check form-switch">
+                                        {{ form.requer_seb }}
+                                        <label for="{{ form.requer_seb.id_for_label }}" class="form-check-label fw-bold text-dark">
+                                            <i class="fas fa-shield-alt text-primary me-1"></i> Exigir Safe Exam Browser (SEB)
+                                        </label>
+                                        <div class="form-text small text-muted">Impede abertura digital em navegadores tradicionais (Chrome, Edge, Firefox, Safari).</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <label for="{{ form.seb_config_keys.id_for_label }}" class="form-label small fw-semibold text-dark mb-1">Chaves SEB Permitidas (opcional)</label>
+                                        {{ form.seb_config_keys }}
+                                    </div>
+                                    {% if prova.requer_seb %}
+                                    <div class="mt-2">
+                                        <a href="{% url 'mimir:baixarConfigSEBProva' prova.id %}" class="btn btn-sm btn-danger fw-semibold">
+                                            <i class="fas fa-download me-1"></i> Baixar Arquivo de Configuração (.seb)
+                                        </a>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                            </div>
                             <div class="col-12 text-end mt-4">
                                 <button type="submit" name="editar_prova" class="btn btn-purple px-4 fw-bold shadow-sm">
                                     <i class="fas fa-save me-1"></i> Salvar Alterações

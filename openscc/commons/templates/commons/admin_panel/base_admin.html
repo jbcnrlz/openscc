@@ -1,0 +1,164 @@
+{% extends "base_openscc.html" %}
+
+{% block titlePage %}
+<title>{% block adminTitle %}Painel Administrativo{% endblock %} - OpenSCC</title>
+{% endblock %}
+
+{% block mainContent %}
+<style>
+    .admin-shell {
+        padding: 1.5rem 0 3rem;
+    }
+    .admin-sidebar {
+        background: #ffffff;
+        border-radius: 16px;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+        padding: 1rem 0.75rem;
+        position: sticky;
+        top: 1.25rem;
+    }
+    .admin-nav-section {
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #64748b;
+        padding: 0.75rem 0.75rem 0.35rem;
+    }
+    .admin-nav-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        border-radius: 10px;
+        color: #334155;
+        font-size: 0.88rem;
+        font-weight: 500;
+        text-decoration: none;
+        transition: all 0.15s ease;
+        margin-bottom: 2px;
+    }
+    .admin-nav-link:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+    }
+    .admin-nav-link.active {
+        background: linear-gradient(135deg, #2563eb, #1e40af);
+        color: #ffffff;
+        font-weight: 600;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    }
+    .admin-nav-link i {
+        width: 18px;
+        text-align: center;
+    }
+</style>
+
+<div class="container-fluid px-lg-4 admin-shell">
+    <div class="row g-4">
+        <!-- Sidebar Administrativa -->
+        <div class="col-lg-3 col-xl-2">
+            <aside class="admin-sidebar">
+                <div class="px-2 pb-2 mb-2 border-bottom d-flex align-items-center justify-content-between">
+                    <span class="fw-bold text-dark small">
+                        <i class="fas fa-tools text-primary me-1"></i> Central Admin
+                    </span>
+                    <a href="/admin/" class="badge bg-light text-secondary border text-decoration-none" title="Django Admin clássico">
+                        /admin
+                    </a>
+                </div>
+
+                <a href="{% url 'commons:admin_hub' %}" class="admin-nav-link {% if active_section == 'hub' %}active{% endif %}">
+                    <span><i class="fas fa-tachometer-alt me-1"></i> Visão Geral</span>
+                </a>
+
+                <div class="admin-nav-section">Acessos e Usuários</div>
+                <a href="{% url 'commons:admin_usuarios' %}" class="admin-nav-link {% if active_section == 'usuarios' %}active{% endif %}">
+                    <span><i class="fas fa-users me-1"></i> Usuários</span>
+                </a>
+                <a href="{% url 'commons:admin_grupos' %}" class="admin-nav-link {% if active_section == 'grupos' %}active{% endif %}">
+                    <span><i class="fas fa-layer-group me-1"></i> Grupos</span>
+                </a>
+                <a href="{% url 'commons:admin_solicitacoes' %}" class="admin-nav-link {% if active_section == 'solicitacoes' %}active{% endif %}">
+                    <span><i class="fas fa-user-check me-1"></i> Solicitações</span>
+                    {% if solicitacoes_pendentes_count %}
+                    <span class="badge rounded-pill bg-danger">{{ solicitacoes_pendentes_count }}</span>
+                    {% endif %}
+                </a>
+                <a href="{% url 'commons:gerenciar_acesso_apps' %}" class="admin-nav-link">
+                    <span><i class="fas fa-shield-alt me-1"></i> Acesso a Apps</span>
+                </a>
+
+                <div class="admin-nav-section">Mimir (IA &amp; PD&amp;I)</div>
+                <a href="{% url 'commons:admin_modelos_llm' %}" class="admin-nav-link {% if active_section == 'llm' %}active{% endif %}">
+                    <span><i class="fas fa-robot me-1"></i> Modelos IA (LLM)</span>
+                </a>
+                <a href="{% url 'mimir:listarLogsLLM' %}" class="admin-nav-link">
+                    <span><i class="fas fa-history me-1"></i> Logs de IA</span>
+                </a>
+                <a href="{% url 'commons:admin_editais' %}" class="admin-nav-link {% if active_section == 'editais' %}active{% endif %}">
+                    <span><i class="fas fa-file-contract me-1"></i> Editais PD&amp;I</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'assuntos' %}" class="admin-nav-link {% if active_section == 'cat_assuntos' %}active{% endif %}">
+                    <span><i class="fas fa-book me-1"></i> Assuntos (Global)</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'fontes' %}" class="admin-nav-link {% if active_section == 'cat_fontes' %}active{% endif %}">
+                    <span><i class="fas fa-file-pdf me-1"></i> Fontes (Global)</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'tipos-pergunta' %}" class="admin-nav-link {% if active_section == 'cat_tipos-pergunta' %}active{% endif %}">
+                    <span><i class="fas fa-list-ul me-1"></i> Tipos de Pergunta</span>
+                </a>
+
+                <div class="admin-nav-section">Eventos &amp; Certificados</div>
+                <a href="{% url 'commons:admin_catalogo_lista' 'conferencias' %}" class="admin-nav-link {% if active_section == 'cat_conferencias' %}active{% endif %}">
+                    <span><i class="fas fa-calendar-alt me-1"></i> Conferências</span>
+                </a>
+                <a href="{% url 'commons:admin_atividades' %}" class="admin-nav-link {% if active_section == 'atividades' %}active{% endif %}">
+                    <span><i class="fas fa-chalkboard me-1"></i> Atividades</span>
+                </a>
+                <a href="{% url 'commons:admin_certificados' %}" class="admin-nav-link {% if active_section == 'certificados' %}active{% endif %}">
+                    <span><i class="fas fa-certificate me-1"></i> Certificados</span>
+                </a>
+                <a href="{% url 'commons:admin_layouts_certificado' %}" class="admin-nav-link {% if active_section == 'layouts' %}active{% endif %}">
+                    <span><i class="fas fa-palette me-1"></i> Layouts Certif.</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'palestrantes' %}" class="admin-nav-link {% if active_section == 'cat_palestrantes' %}active{% endif %}">
+                    <span><i class="fas fa-microphone me-1"></i> Palestrantes</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'tipos-atividade' %}" class="admin-nav-link {% if active_section == 'cat_tipos-atividade' %}active{% endif %}">
+                    <span><i class="fas fa-tags me-1"></i> Tipos Atividade</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'instituicoes' %}" class="admin-nav-link {% if active_section == 'cat_instituicoes' %}active{% endif %}">
+                    <span><i class="fas fa-university me-1"></i> Instituições</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'enderecos' %}" class="admin-nav-link {% if active_section == 'cat_enderecos' %}active{% endif %}">
+                    <span><i class="fas fa-map-marker-alt me-1"></i> Endereços</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'artigos' %}" class="admin-nav-link {% if active_section == 'cat_artigos' %}active{% endif %}">
+                    <span><i class="fas fa-file-alt me-1"></i> Artigos</span>
+                </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'autores' %}" class="admin-nav-link {% if active_section == 'cat_autores' %}active{% endif %}">
+                    <span><i class="fas fa-user-edit me-1"></i> Autores</span>
+                </a>
+
+                <div class="admin-nav-section">Odin (Atalhos)</div>
+                <a href="{% url 'odin:dashboard' %}" class="admin-nav-link">
+                    <span><i class="fas fa-compass me-1"></i> Painel Odin</span>
+                </a>
+                <a href="{% url 'odin:course_list' %}" class="admin-nav-link">
+                    <span><i class="fas fa-graduation-cap me-1"></i> Cursos &amp; PPCs</span>
+                </a>
+                <a href="{% url 'odin:ic_cepe_list' %}" class="admin-nav-link">
+                    <span><i class="fas fa-flask me-1"></i> Painel CEPE (IC)</span>
+                </a>
+            </aside>
+        </div>
+
+        <!-- Conteúdo Principal -->
+        <div class="col-lg-9 col-xl-10">
+            {% block adminContent %}{% endblock %}
+        </div>
+    </div>
+</div>
+{% endblock %}

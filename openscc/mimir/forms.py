@@ -38,7 +38,7 @@ class TemaForm(forms.ModelForm):
 class ProvaForm(forms.ModelForm):
     class Meta:
         model = Prova
-        fields = ['titulo', 'descricao', 'assunto']
+        fields = ['titulo', 'descricao', 'assunto', 'requer_seb', 'seb_config_keys']
         widgets = {
             'titulo': forms.TextInput(attrs={
                 'class': 'form-control',
@@ -51,7 +51,16 @@ class ProvaForm(forms.ModelForm):
             }),
             'assunto': forms.Select(attrs={
                 'class': 'form-control'
-            })
+            }),
+            'requer_seb': forms.CheckboxInput(attrs={
+                'class': 'form-check-input',
+                'role': 'switch',
+            }),
+            'seb_config_keys': forms.Textarea(attrs={
+                'class': 'form-control font-monospace small',
+                'rows': 2,
+                'placeholder': 'Opcional: uma Browser Exam Key ou Config Key por linha'
+            }),
         }
 
 class PerguntaForm(forms.ModelForm):

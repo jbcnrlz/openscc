@@ -23,6 +23,17 @@ from mimir.models import LLMLog, Edital, ConfiguracaoModeloLLM
 # ==========================================
 # CONFIGURAÇÃO DE MODELOS E EMBEDDINGS
 # ==========================================
+def _normalizar_usuario_log(user):
+    """Retorna uma instância autenticada de User ou None (evita SimpleLazyObject/AnonymousUser no FK de LLMLog)."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return None
+    if hasattr(user, '_wrapped'):
+        wrapped = user._wrapped
+        if wrapped is not None and getattr(wrapped, 'is_authenticated', False) and getattr(wrapped, 'pk', None):
+            return wrapped
+    return user if getattr(user, 'pk', None) else None
+
+
 def get_active_model_label() -> str:
     """Retorna o identificador do modelo LLM atualmente ativo no Django Admin."""
     cfg = ConfiguracaoModeloLLM.get_modelo_ativo()
@@ -139,24 +150,27 @@ def invoke_chain(chain, inputs, endpoint, user=None, model_name=None):
         response_content = None
         if response:
             if hasattr(response, 'content'):
-                response_content = response.content
+                response_content = extrair_texto_puro(response.content)
             elif isinstance(response, str):
                 response_content = response
             else:
-                response_content = str(response)
-        
-        LLMLog.objects.create(
-            user=user,
-            prompt=str(inputs)[:5000],  # Truncado por segurança no banco de dados
-            response=response_content,
-            model_used=model_used,
-            tokens_input=tokens_input,
-            tokens_output=tokens_output,
-            duration_ms=duration,
-            status=status,
-            error_message=error,
-            endpoint=endpoint
-        )
+                response_content = extrair_texto_puro(response)
+
+        try:
+            LLMLog.objects.create(
+                user=_normalizar_usuario_log(user),
+                prompt=str(inputs)[:5000],  # Truncado por segurança no banco de dados
+                response=response_content,
+                model_used=model_used,
+                tokens_input=tokens_input,
+                tokens_output=tokens_output,
+                duration_ms=duration,
+                status=status,
+                error_message=error,
+                endpoint=endpoint
+            )
+        except Exception as log_err:
+            print(f"Aviso ao registrar LLMLog ({endpoint}): {log_err}")
     
     return response
 
@@ -410,15 +424,18 @@ def processar_edital_business_logic(edital_id, user=None):
         duracao_resumo = int((time.time() - start_time) * 1000)
         texto_resumo_gerado = res_resumo.get("output_text", "")
         
-        LLMLog.objects.create(
-            user=user,
-            prompt="Processamento Map-Reduce: Resumo do Edital",
-            response=texto_resumo_gerado,
-            model_used=getattr(llm, 'model', 'unknown'),
-            duration_ms=duracao_resumo,
-            status='success',
-            endpoint='processar_edital_business_logic - resumo'
-        )
+        try:
+            LLMLog.objects.create(
+                user=_normalizar_usuario_log(user),
+                prompt="Processamento Map-Reduce: Resumo do Edital",
+                response=texto_resumo_gerado,
+                model_used=getattr(llm, 'model', 'unknown'),
+                duration_ms=duracao_resumo,
+                status='success',
+                endpoint='processar_edital_business_logic - resumo'
+            )
+        except Exception as log_err:
+            print(f"Aviso ao registrar LLMLog resumo edital: {log_err}")
 
         # ==========================================
         # EXECUÇÃO 2: INSIGHTS DO EDITAL
@@ -427,29 +444,35 @@ def processar_edital_business_logic(edital_id, user=None):
         res_insights = chain_insights.invoke({"input_documents": docs})
         duracao_insights = int((time.time() - start_time) * 1000)
         texto_insights_gerado = res_insights.get("output_text", "")
-        
-        LLMLog.objects.create(
-            user=user,
-            prompt="Processamento Map-Reduce: Insights do Edital",
-            response=texto_insights_gerado,
-            model_used=getattr(llm, 'model', 'unknown'),
-            duration_ms=duracao_insights,
-            status='success',
-            endpoint='processar_edital_business_logic - insights'
-        )
+
+        try:
+            LLMLog.objects.create(
+                user=_normalizar_usuario_log(user),
+                prompt="Processamento Map-Reduce: Insights do Edital",
+                response=texto_insights_gerado,
+                model_used=getattr(llm, 'model', 'unknown'),
+                duration_ms=duracao_insights,
+                status='success',
+                endpoint='processar_edital_business_logic - insights'
+            )
+        except Exception as log_err:
+            print(f"Aviso ao registrar LLMLog insights edital: {log_err}")
 
         # Atualização no BD
         edital.resumo_llm = texto_resumo_gerado
         edital.insights_llm = texto_insights_gerado
         edital.save()
         return True
-        
+
     except Exception as e:
         print(f"Falha global ao processar o edital {edital_id}: {str(e)}")
-        LLMLog.objects.create(
-            user=user, prompt=f"Falha ao processar edital ID {edital_id}",
-            status='error', error_message=str(e), endpoint='processar_edital_business_logic'
-        )
+        try:
+            LLMLog.objects.create(
+                user=_normalizar_usuario_log(user), prompt=f"Falha ao processar edital ID {edital_id}",
+                status='error', error_message=str(e), endpoint='processar_edital_business_logic'
+            )
+        except Exception as log_err:
+            print(f"Aviso ao registrar LLMLog erro edital: {log_err}")
         return False
 
 def getQuestionsFromSource(file_path, qtPerguntas, infoExtras, user=None, assunto_nome=""):
@@ -602,11 +625,14 @@ def chamarApiLLM(prompt, user=None, endpoint='chamarApiLLM'):
         raise e
     finally:
         duration = int((time.time() - start_time) * 1000)
-        LLMLog.objects.create(
-            user=user, prompt=prompt[:5000], response=response_content,
-            model_used=model_name, duration_ms=duration, status=status,
-            error_message=error, endpoint=endpoint
-        )
+        try:
+            LLMLog.objects.create(
+                user=_normalizar_usuario_log(user), prompt=str(prompt)[:5000], response=response_content,
+                model_used=model_name, duration_ms=duration, status=status,
+                error_message=error, endpoint=endpoint
+            )
+        except Exception as log_err:
+            print(f"Aviso ao registrar LLMLog ({endpoint}): {log_err}")
     return response_content
 
 def fazerCorrecaoComModelo(enunciado, gabarito, resposta_aluno, user=None):
@@ -709,7 +735,7 @@ def corrigirRespostaMultimodal(enunciado, gabarito, resposta_aluno, imagens_perg
         try:
             from mimir.models import LLMLog
             LLMLog.objects.create(
-                user=user, prompt=f"Multimodal - enunciado: {enunciado[:200]}...", response=response_content,
+                user=_normalizar_usuario_log(user), prompt=f"Multimodal - enunciado: {enunciado[:200]}...", response=response_content,
                 model_used=model_name, tokens_input=tokens_input, tokens_output=tokens_output,
                 duration_ms=duration, status=status, error_message=error, endpoint='corrigirRespostaMultimodal'
             )

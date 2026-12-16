@@ -35,7 +35,14 @@
                         {% for item in aplicacoes_com_status %}
                         <tr>
                             <td class="ps-4">
-                                <span class="fw-bold text-dark d-block">{{ item.aplicacao.prova.titulo }}</span>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="fw-bold text-dark">{{ item.aplicacao.prova.titulo }}</span>
+                                    {% if item.requer_seb %}
+                                        <span class="badge bg-danger" title="Esta prova exige Safe Exam Browser (SEB)">
+                                            <i class="fas fa-shield-alt me-1"></i> Safe Exam Browser
+                                        </span>
+                                    {% endif %}
+                                </div>
                                 <small class="text-muted">Aplicação: #APP-{{ item.aplicacao.id }}</small>
                             </td>
                             <td>
@@ -56,30 +63,43 @@
                                 </span>
                             </td>
                             <td class="text-end pe-4">
-                                {% if item.status == 'pendente' %}
-                                    
-                                    <!-- Verifica se o registro ProvaAluno já existe -->
-                                    {% if not item.prova_aluno %}
-                                        <!-- Primeira vez: Roteia para criar o vínculo da prova -->
-                                        <button class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill" 
-                                                onclick="confirmarInicioProva('{% url 'mimir:criarProvaAluno' item.aplicacao.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'iniciar')">
-                                            <i class="fas fa-play me-1" style="font-size: 0.8rem;"></i> Iniciar
-                                        </button>
+                                {% if item.status == 'pendente' or item.status == 'em_andamento' %}
+                                    {% if item.requer_seb and not is_seb_browser %}
+                                        <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                            {% if item.seb_urls %}
+                                                <a href="{{ item.seb_urls.seb_launch_url }}"
+                                                   class="btn btn-danger btn-sm px-3 shadow-sm rounded-pill"
+                                                   title="Abre esta prova diretamente no Safe Exam Browser instalado no computador">
+                                                    <i class="fas fa-shield-alt me-1"></i> Abrir no SEB
+                                                </a>
+                                                <a href="{{ item.seb_urls.download_url }}"
+                                                   class="btn btn-outline-danger btn-sm px-2 shadow-sm rounded-pill"
+                                                   title="Baixar arquivo de configuração .seb para abrir com o Safe Exam Browser">
+                                                    <i class="fas fa-download me-1"></i> .seb
+                                                </a>
+                                            {% endif %}
+                                        </div>
+                                        <div class="small text-danger mt-1" style="font-size: 0.72rem;">
+                                            <i class="fas fa-lock me-1"></i> Bloqueada em navegadores comuns
+                                        </div>
+                                    {% elif item.status == 'pendente' %}
+                                        {% if not item.prova_aluno %}
+                                            <button class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill"
+                                                    onclick="confirmarInicioProva('{% url 'mimir:criarProvaAluno' item.aplicacao.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'iniciar')">
+                                                <i class="fas fa-play me-1" style="font-size: 0.8rem;"></i> Iniciar
+                                            </button>
+                                        {% else %}
+                                            <button class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill"
+                                                    onclick="confirmarInicioProva('{% url 'mimir:iniciarProva' item.prova_aluno.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'iniciar')">
+                                                <i class="fas fa-play me-1" style="font-size: 0.8rem;"></i> Iniciar
+                                            </button>
+                                        {% endif %}
                                     {% else %}
-                                        <!-- Já criado mas não iniciado: Roteia direto para a prova -->
-                                        <button class="btn btn-primary btn-sm px-3 shadow-sm rounded-pill" 
-                                                onclick="confirmarInicioProva('{% url 'mimir:iniciarProva' item.prova_aluno.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'iniciar')">
-                                            <i class="fas fa-play me-1" style="font-size: 0.8rem;"></i> Iniciar
+                                        <button class="btn btn-warning btn-sm px-3 shadow-sm rounded-pill text-dark"
+                                                onclick="confirmarInicioProva('{% url 'mimir:iniciarProva' item.prova_aluno.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'continuar')">
+                                            <i class="fas fa-clock me-1" style="font-size: 0.8rem;"></i> Continuar
                                         </button>
                                     {% endif %}
-
-                                {% elif item.status == 'em_andamento' %}
-                                    <!-- Em andamento: A prova já existe, usa o ID do ProvaAluno -->
-                                    <button class="btn btn-warning btn-sm px-3 shadow-sm rounded-pill text-dark" 
-                                            onclick="confirmarInicioProva('{% url 'mimir:iniciarProva' item.prova_aluno.id %}', '{{ item.aplicacao.prova.titulo|escapejs }}', 'continuar')">
-                                        <i class="fas fa-clock me-1" style="font-size: 0.8rem;"></i> Continuar
-                                    </button>
-
                                 {% else %}
                                     <span class="badge bg-success px-3 py-2 rounded-pill">
                                         <i class="fas fa-check-circle me-1"></i> Concluída

@@ -69,6 +69,25 @@
                                 </div>
                             {% endif %}
                         </div>
+
+                        <!-- Campo: Safe Exam Browser -->
+                        <div class="mb-4 p-3 rounded-3 border border-primary border-opacity-25 bg-primary bg-opacity-10">
+                            <div class="form-check form-switch">
+                                {{ form.requer_seb }}
+                                <label for="{{ form.requer_seb.id_for_label }}" class="form-check-label fw-bold text-dark">
+                                    <i class="fas fa-shield-alt text-primary me-1"></i> Exigir Safe Exam Browser (SEB)
+                                </label>
+                                <div class="form-text small text-muted">
+                                    Quando marcado, esta prova só poderá ser aberta digitalmente pelo Safe Exam Browser (navegadores comuns serão bloqueados).
+                                </div>
+                            </div>
+                            <div class="mt-2">
+                                <label for="{{ form.seb_config_keys.id_for_label }}" class="form-label small fw-semibold text-dark mb-1">
+                                    Chaves SEB Permitidas (opcional)
+                                </label>
+                                {{ form.seb_config_keys }}
+                            </div>
+                        </div>
                         
                         <!-- Ações -->
                         <div class="d-flex justify-content-end gap-2 mt-5 pt-3 border-top">

@@ -1,0 +1,115 @@
+{% extends "base_openscc.html" %}
+
+{% block titlePage %}
+<title>Acesso Negado - OpenSCC</title>
+{% endblock %}
+
+{% block mainContent %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-lg rounded-4 overflow-hidden">
+                <div class="card-header bg-danger text-white py-3 px-4 d-flex align-items-center">
+                    <i class="fas fa-shield-alt fa-lg me-2"></i>
+                    <h4 class="mb-0 fw-bold">Acesso Restrito</h4>
+                </div>
+                <div class="card-body p-4 p-md-5 text-center">
+                    <div class="mb-3">
+                        <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger bg-opacity-10 text-danger" style="width: 80px; height: 80px;">
+                            <i class="fas fa-lock fa-2x"></i>
+                        </span>
+                    </div>
+
+                    {% if app_config %}
+                        <h3 class="fw-bold text-dark mb-2">
+                            Você não tem permissão para acessar o módulo {{ app_config.display_name }}
+                        </h3>
+                        {% if not app_config.ativo %}
+                            <p class="text-muted mb-4">
+                                Este módulo encontra-se temporariamente desativado para manutenção.
+                            </p>
+                        {% else %}
+                            <p class="text-muted mb-4">
+                                O acesso ao aplicativo <strong>{{ app_config.display_name }}</strong> é controlado por grupos de usuários.
+                            </p>
+                        {% endif %}
+                    {% else %}
+                        <h3 class="fw-bold text-dark mb-2">
+                            Você não tem permissão para acessar esta área
+                        </h3>
+                        <p class="text-muted mb-4">
+                            Seu usuário atual não possui as credenciais necessárias para este recurso.
+                        </p>
+                    {% endif %}
+
+                    <div class="bg-light rounded-3 p-3 text-start mb-4 border">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <small class="text-uppercase text-muted fw-bold d-block mb-1">Seu Usuário</small>
+                                <div class="fw-semibold text-dark mb-2">
+                                    <i class="fas fa-user me-1 text-primary"></i>
+                                    {% if user.is_authenticated %}{{ user.get_full_name|default:user.username }}{% else %}Visitante{% endif %}
+                                </div>
+                                <small class="text-uppercase text-muted fw-bold d-block mb-1">Seus Grupos Atuais</small>
+                                {% if grupos_usuario %}
+                                    {% for g in grupos_usuario %}
+                                        <span class="badge bg-secondary me-1 mb-1">{{ g.name }}</span>
+                                    {% endfor %}
+                                {% else %}
+                                    <span class="badge bg-warning text-dark">Nenhum grupo atribuído</span>
+                                {% endif %}
+                            </div>
+
+                            {% if app_config and app_config.ativo %}
+                            <div class="col-md-6 border-md-start">
+                                <small class="text-uppercase text-muted fw-bold d-block mb-1">
+                                    Grupos Autorizados em {{ app_config.display_name }}
+                                </small>
+                                {% if grupos_autorizados %}
+                                    {% for g in grupos_autorizados %}
+                                        <span class="badge bg-primary me-1 mb-1">{{ g.name }}</span>
+                                    {% endfor %}
+                                {% else %}
+                                    <span class="badge bg-dark">Somente Administradores</span>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    {% if apps_acessiveis %}
+                    <div class="mb-4">
+                        <p class="small text-muted fw-semibold mb-2">Módulos disponíveis para o seu perfil:</p>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            {% for item in apps_acessiveis %}
+                                <a href="{{ item.url }}" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                                    <i class="{{ item.icon_class }} me-1"></i> {{ item.display_name }}
+                                </a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+                        <a href="{% url 'submission:home' %}" class="btn btn-primary px-4">
+                            <i class="fas fa-home me-1"></i> Página Inicial
+                        </a>
+                        {% if user.is_authenticated %}
+                            <a href="{% url 'submission:solicitar_papel' 'Professor' %}" class="btn btn-outline-secondary">
+                                <i class="fas fa-chalkboard-teacher me-1"></i> Solicitar Acesso Professor
+                            </a>
+                            <a href="{% url 'submission:solicitar_papel' 'Aluno' %}" class="btn btn-outline-secondary">
+                                <i class="fas fa-user-graduate me-1"></i> Solicitar Acesso Aluno
+                            </a>
+                        {% else %}
+                            <a href="{% url 'submission:login' %}" class="btn btn-success px-4">
+                                <i class="fas fa-sign-in-alt me-1"></i> Fazer Login
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -679,6 +679,24 @@
                                 <strong class="d-block text-dark">{{ user.get_full_name|default:user.username }}</strong>
                                 <small class="text-muted">{{ user.email|default:"Sem e-mail cadastrado" }}</small>
                             </div>
+                            {% if apps_acessiveis %}
+                                <h6 class="dropdown-header text-uppercase text-muted small">Aplicativos</h6>
+                                {% for app_item in apps_acessiveis %}
+                                    <a class="dropdown-item py-2" href="{{ app_item.url }}">
+                                        <i class="{{ app_item.icon_class }} me-2 text-primary"></i> {{ app_item.display_name }}
+                                    </a>
+                                {% endfor %}
+                                <div class="dropdown-divider"></div>
+                            {% endif %}
+                            {% if can_manage_app_access %}
+                                <a class="dropdown-item py-2" href="{% url 'commons:admin_hub' %}">
+                                    <i class="fas fa-tools me-2 text-primary"></i> Painel Administrativo
+                                </a>
+                                <a class="dropdown-item py-2" href="{% url 'commons:gerenciar_acesso_apps' %}">
+                                    <i class="fas fa-shield-alt me-2 text-warning"></i> Controle de Acesso (Apps)
+                                </a>
+                                <div class="dropdown-divider"></div>
+                            {% endif %}
                             
                             <!-- Formulário Seguro de Logout (POST) -->
                             <form action="{% url 'submission:logout' %}" method="post" class="m-0 p-0">

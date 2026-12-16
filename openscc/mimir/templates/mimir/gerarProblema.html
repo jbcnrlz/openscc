@@ -1,235 +1,423 @@
 {% extends "mimirBase.html" %}
 
 {% block mainContent %}
-<div class="container mt-4">
-    <div class="row justify-content-center">
-        <div class="col-md-10">
-            <div class="card shadow-sm border-0">
-                <div class="card-header bg-primary text-white d-flex align-items-center justify-content-between py-3">
-                    <h4 class="card-title mb-0 fs-5">
-                        <i class="fas fa-brain me-2"></i> Gerar Problema com IA (PBL)
-                    </h4>
-                    <span class="badge bg-light text-primary fw-bold px-3 py-2">Mimir RAG Engine</span>
-                </div>
-                <div class="card-body p-4">
-                    <form method="post" id="gerarProblemaForm">
-                        {% csrf_token %}
-                        
-                        {% if form.non_field_errors %}
-                        <div class="alert alert-danger shadow-sm">
-                            {% for error in form.non_field_errors %}
-                            <i class="fas fa-exclamation-triangle me-2"></i> {{ error }}
-                            {% endfor %}
+<div class="container-fluid px-4 py-4 mb-5">
+    <!-- Cabeçalho (mesmo padrão da Geração de Perguntas) -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-3">
+        <div>
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle px-3 py-1 mb-1 fw-semibold">
+                <i class="fas fa-robot me-1"></i> Mimir PBL Engine (RAG + IA Estruturada)
+            </span>
+            <h2 class="fw-bold text-dark mb-0">Gerar Problema com IA (PBL)</h2>
+            <p class="text-muted small mb-0">
+                Configure o cenário inicial, escolha o número de partes, vincule os objetivos de aprendizagem e selecione fontes PDF para gerar o caso completo.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'mimir:listarTemplatesContexto' %}" class="btn btn-outline-dark btn-sm fw-bold">
+                <i class="fas fa-file-alt me-1"></i> Templates de Contexto
+            </a>
+            <a href="{% url 'mimir:listarObjetivos' %}" class="btn btn-outline-primary btn-sm fw-bold">
+                <i class="fas fa-bullseye me-1"></i> Objetivos
+            </a>
+            <a href="{% url 'mimir:problemaCreate' %}" class="btn btn-outline-success btn-sm fw-bold">
+                <i class="fas fa-plus me-1"></i> Criar Manual
+            </a>
+            <a href="{% url 'mimir:problemaList' %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fas fa-arrow-left me-1"></i> Problemas
+            </a>
+        </div>
+    </div>
+
+    <!-- Mensagens de Erro / Aviso -->
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show shadow-sm mb-4" role="alert">
+                <i class="fas fa-info-circle me-1"></i> {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-danger alert-dismissible fade show shadow-sm mb-4" role="alert">
+            {% for error in form.non_field_errors %}
+                <div><i class="fas fa-exclamation-triangle me-2"></i>{{ error }}</div>
+            {% endfor %}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    {% endif %}
+
+    <form method="post" id="gerarProblemaForm">
+        {% csrf_token %}
+        <div class="row g-4">
+            <!-- Coluna Principal (Passos 1, 2 e 3 visíveis na mesma tela sem abas travadas) -->
+            <div class="col-lg-8">
+
+                <!-- 1. Identificação, Escopo Pedagógico e Contexto Inicial -->
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h5 class="mb-0 fw-bold text-dark fs-6">
+                            <i class="fas fa-graduation-cap text-primary me-2"></i>1. Identificação, Escopo e Contexto Inicial
+                        </h5>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-xs btn-outline-primary fw-semibold" onclick="alternarCriacaoRapidaAssunto()">
+                                <i class="fas fa-plus-circle me-1"></i>+ Novo Assunto
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-info fw-semibold" onclick="alternarCriacaoRapidaTema()">
+                                <i class="fas fa-plus-circle me-1"></i>+ Novo Tema
+                            </button>
                         </div>
-                        {% endif %}
+                    </div>
+                    <div class="card-body p-4">
+                        <!-- Títulos do Problema -->
+                        <div class="row g-3 mb-3 p-3 rounded-3 bg-light border">
+                            <div class="col-md-6">
+                                <label for="inputTituloProblema" class="form-label fw-bold small text-dark mb-1">
+                                    Título do Problema (Professor) <span class="text-danger">*</span>
+                                </label>
+                                <input type="text" name="titulo" id="inputTituloProblema"
+                                       class="form-control"
+                                       placeholder="Ex: Caso 04 - Apendicite Aguda"
+                                       value="{{ request.POST.titulo|default:'' }}"
+                                       oninput="atualizarPainelResumoProblema()"
+                                       required>
+                                <small class="text-muted" style="font-size: 0.75rem;">Nome técnico para sua organização interna.</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="inputTituloApresentacao" class="form-label fw-bold small text-info mb-1">
+                                    Título de Apresentação (Visão do Aluno)
+                                    <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle fw-normal ms-1">Anti-Spoiler</span>
+                                </label>
+                                <input type="text" name="titulo_apresentacao" id="inputTituloApresentacao"
+                                       class="form-control border-info border-opacity-50"
+                                       placeholder="Ex: A dor abdominal de Joãozinho (Opcional)"
+                                       value="{{ request.POST.titulo_apresentacao|default:'' }}"
+                                       oninput="atualizarPainelResumoProblema()">
+                                <small class="text-muted" style="font-size: 0.75rem;">Opcional. Se vazio, será exibido o título do professor.</small>
+                            </div>
+                        </div>
 
-                        <!-- Abas de Organização do Formulário -->
-                        <ul class="nav nav-pills nav-justified mb-4 border-bottom pb-2" id="formTabs" role="tablist">
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link custom-tab active fw-bold py-2" id="config-tab" data-bs-target="#tab-config" type="button" role="tab">
-                                    <i class="fas fa-sliders-h me-2"></i>1. Configurações Iniciais
-                                </button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link custom-tab fw-bold py-2" id="objetivos-tab" data-bs-target="#tab-objetivos" type="button" role="tab">
-                                    <i class="fas fa-bullseye me-2"></i>2. Objetivos 
-                                    <span class="badge bg-secondary ms-1" id="count-objetivos">0</span>
-                                </button>
-                            </li>
-                            <li class="nav-item" role="presentation">
-                                <button class="nav-link custom-tab fw-bold py-2" id="fontes-tab" data-bs-target="#tab-fontes" type="button" role="tab">
-                                    <i class="fas fa-book me-2"></i>3. Fontes de Referência
-                                    <span class="badge bg-secondary ms-1" id="count-fontes">0</span>
-                                </button>
-                            </li>
-                        </ul>
-
-                        <!-- Conteúdo das Abas -->
-                        <div class="tab-content min-vh-50" id="formTabsContent">
-                            
-                            <!-- ABA 1: CONFIGURAÇÕES INICIAIS -->
-                            <div class="tab-pane custom-pane fade show active" id="tab-config" role="tabpanel">
-                                
-                                <!-- NOVOS CAMPOS: TÍTULOS DO PROBLEMA -->
-                                <div class="row g-3 mb-4 bg-light p-3 rounded border">
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-dark">Título do Problema (Professor) *</label>
-                                            <input type="text" name="titulo" class="form-control shadow-sm" placeholder="Ex: Caso 04 - Apendicite Aguda" required>
-                                            <small class="text-muted small">Nome técnico para sua organização.</small>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-info">Título de Apresentação (Visão do Aluno) <span class="badge bg-secondary fw-normal">Opcional</span></label>
-                                            <input type="text" name="titulo_apresentacao" class="form-control shadow-sm border-info" placeholder="Ex: Dor na barriga do Joãozinho">
-                                            <small class="text-muted small">Anti-spoiler. Se vazio, usa o título do professor.</small>
-                                        </div>
-                                    </div>
+                        <!-- Assunto e Tema -->
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label for="{{ form.assunto.id_for_label }}" class="form-label fw-bold small text-dark mb-1">
+                                    Assunto / Disciplina <span class="text-danger">*</span>
+                                </label>
+                                <div id="boxSelectAssuntoExistente">
+                                    {{ form.assunto }}
                                 </div>
-                                <hr class="text-muted mb-4">
-
-                                <div class="row g-3 mb-3">
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-secondary">{{ form.tema.label }}</label>
-                                            {{ form.tema }}
-                                            {% if form.tema.errors %}<div class="text-danger small mt-1">{% for error in form.tema.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                        </div>
+                                <div id="boxInputNovoAssunto" class="d-none mt-2">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-primary text-white fw-bold">Novo Assunto</span>
+                                        <input type="text" name="novo_assunto_nome" id="inputNovoAssuntoNome"
+                                               class="form-control"
+                                               placeholder="Digite o nome da nova disciplina..."
+                                               value="{{ request.POST.novo_assunto_nome|default:'' }}"
+                                               oninput="atualizarPainelResumoProblema()">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="alternarCriacaoRapidaAssunto(false)">
+                                            Usar Existente
+                                        </button>
                                     </div>
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-secondary">{{ form.assunto.label }}</label>
-                                            {{ form.assunto }}
-                                            {% if form.assunto.errors %}<div class="text-danger small mt-1">{% for error in form.assunto.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                        </div>
-                                    </div>
+                                    <small class="text-primary d-block mt-1">O Mimir criará este assunto automaticamente ao gerar.</small>
                                 </div>
-
-                                <div class="row g-3 mb-3">
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-secondary">{{ form.num_partes.label }}</label>
-                                            {{ form.num_partes }}
-                                            {% if form.num_partes.errors %}<div class="text-danger small mt-1">{% for error in form.num_partes.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <div class="form-group">
-                                            <label class="form-label fw-bold text-secondary">{{ form.data_aplicacao.label }}</label>
-                                            {{ form.data_aplicacao }}
-                                            {% if form.data_aplicacao.errors %}<div class="text-danger small mt-1">{% for error in form.data_aplicacao.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- TEXTAREA CONTEXTO E SELECT DE TEMPLATES -->
-                                <div class="mb-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <label class="form-label fw-bold text-secondary mb-0">{{ form.contexto_inicial.label }}</label>
-                                        
-                                        <!-- Dropdown de Seleção de Templates Cadastrados -->
-                                        {% if templates_contexto %}
-                                        <div class="d-flex align-items-center gap-2">
-                                            <small class="text-muted small"><i class="fas fa-magic text-primary"></i> Injetar Template:</small>
-                                            <select id="selectTemplateContexto" class="form-select form-select-sm border-primary text-primary fw-bold" style="width: auto; max-width: 280px;">
-                                                <option value="">-- Selecione para preencher --</option>
-                                                {% for t in templates_contexto %}
-                                                    <option value="{{ t.texto }}">{{ t.titulo }}</option>
-                                                {% endfor %}
-                                            </select>
-                                        </div>
-                                        {% else %}
-                                        <small class="text-muted">
-                                            <a href="{% url 'mimir:criarTemplateContexto' %}" target="_blank" class="text-decoration-none">
-                                                <i class="fas fa-plus"></i> Criar Template Rápido
-                                            </a>
-                                        </small>
-                                        {% endif %}
-                                    </div>
-                                    
-                                    {{ form.contexto_inicial }}
-                                    
-                                    {% if form.contexto_inicial.help_text %}
-                                        <div class="form-text text-muted"><i class="fas fa-info-circle me-1"></i> {{ form.contexto_inicial.help_text }}</div>
-                                    {% endif %}
-                                    {% if form.contexto_inicial.errors %}<div class="text-danger small mt-1">{% for error in form.contexto_inicial.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                </div>
-                                
-                                <div class="text-end mt-4">
-                                    <button type="button" class="btn btn-primary px-4" onclick="switchTab('objetivos-tab')">
-                                        Avançar para Objetivos <i class="fas fa-arrow-right ms-2"></i>
-                                    </button>
-                                </div>
+                                {% if form.assunto.errors %}<div class="text-danger small mt-1">{{ form.assunto.errors|striptags }}</div>{% endif %}
                             </div>
 
-                            <!-- ABA 2: OBJETIVOS DE APRENDIZAGEM -->
-                            <div class="tab-pane custom-pane fade" id="tab-objetivos" role="tabpanel">
-                                <div class="card border mb-3">
-                                    <div class="card-header bg-light py-2">
-                                        <div class="input-group">
-                                            <span class="input-group-text bg-white border-end-0 text-muted">
-                                                <i class="fas fa-search"></i>
-                                            </span>
-                                            <input type="text" id="searchObjetivos" class="form-control border-start-0" placeholder="Filtrar objetivos por palavra-chave...">
-                                            <button class="btn btn-outline-secondary btn-sm" type="button" id="clearObjetivos">Limpar</button>
-                                        </div>
+                            <div class="col-md-6">
+                                <label for="{{ form.tema.id_for_label }}" class="form-label fw-bold small text-dark mb-1">
+                                    Tema do Caso <span class="text-danger">*</span>
+                                </label>
+                                <div id="boxSelectTemaExistente">
+                                    {{ form.tema }}
+                                </div>
+                                <div id="boxInputNovoTema" class="d-none mt-2">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-info text-white fw-bold">Novo Tema</span>
+                                        <input type="text" name="novo_tema_nome" id="inputNovoTemaNome"
+                                               class="form-control"
+                                               placeholder="Digite o nome do novo tema..."
+                                               value="{{ request.POST.novo_tema_nome|default:'' }}"
+                                               oninput="atualizarPainelResumoProblema()">
+                                        <button type="button" class="btn btn-outline-secondary" onclick="alternarCriacaoRapidaTema(false)">
+                                            Usar Existente
+                                        </button>
                                     </div>
-                                    <div class="card-body p-0 list-container" id="containerObjetivos">
-                                        <div class="p-3 grid-checkboxes">
-                                            {{ form.objetivos }}
-                                        </div>
+                                    <small class="text-info d-block mt-1">O Mimir criará este tema automaticamente ao gerar.</small>
+                                </div>
+                                {% if form.tema.errors %}<div class="text-danger small mt-1">{{ form.tema.errors|striptags }}</div>{% endif %}
+                            </div>
+                        </div>
+
+                        <!-- Número de Partes (com Stepper e Atalhos) + Data de Aplicação -->
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label for="{{ form.num_partes.id_for_label }}" class="form-label fw-bold small text-dark mb-1">
+                                    Número de Partes do Caso <span class="text-danger">*</span>
+                                </label>
+                                <div class="d-flex align-items-center justify-content-between gap-2 p-2 border rounded-3 bg-light">
+                                    <div class="btn-group btn-group-sm" role="group">
+                                        <button type="button" class="btn btn-outline-secondary px-2" onclick="setNumPartes(2)">2</button>
+                                        <button type="button" class="btn btn-outline-secondary px-2" onclick="setNumPartes(3)">3</button>
+                                        <button type="button" class="btn btn-outline-secondary px-2" onclick="setNumPartes(4)">4</button>
+                                        <button type="button" class="btn btn-outline-secondary px-2" onclick="setNumPartes(5)">5</button>
+                                    </div>
+                                    <div class="input-group input-group-sm" style="width: 130px;">
+                                        <button type="button" class="btn btn-outline-dark fw-bold" onclick="ajustarNumPartes(-1)">−</button>
+                                        {{ form.num_partes }}
+                                        <button type="button" class="btn btn-outline-primary fw-bold" onclick="ajustarNumPartes(1)">+</button>
                                     </div>
                                 </div>
-                                {% if form.objetivos.errors %}<div class="text-danger small mb-3">{% for error in form.objetivos.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                
-                                <div class="d-flex justify-content-between mt-4">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="switchTab('config-tab')">
-                                        <i class="fas fa-arrow-left me-2"></i> Voltar
-                                    </button>
-                                    <button type="button" class="btn btn-primary px-4" onclick="switchTab('fontes-tab')">
-                                        Avançar para Fontes <i class="fas fa-arrow-right ms-2"></i>
-                                    </button>
-                                </div>
+                                {% if form.num_partes.errors %}<div class="text-danger small mt-1">{{ form.num_partes.errors|striptags }}</div>{% endif %}
                             </div>
 
-                            <!-- ABA 3: FONTES DE REFERÊNCIA -->
-                            <div class="tab-pane custom-pane fade" id="tab-fontes" role="tabpanel">
-                                <div class="card border mb-3">
-                                    {% if form.fontes.field.queryset.exists %}
-                                        <div class="card-header bg-light py-2">
-                                            <div class="input-group">
-                                                <span class="input-group-text bg-white border-end-0 text-muted">
-                                                    <i class="fas fa-search"></i>
-                                                </span>
-                                                <input type="text" id="searchFontes" class="form-control border-start-0" placeholder="Filtrar fontes pelo nome ou descrição...">
-                                                <button class="btn btn-outline-secondary btn-sm" type="button" id="clearFontes">Limpar</button>
-                                            </div>
-                                        </div>
-                                        <div class="card-body p-0 list-container" id="containerFontes">
-                                            <div class="p-3 grid-checkboxes">
-                                                {{ form.fontes }}
-                                            </div>
-                                        </div>
+                            <div class="col-md-6">
+                                <label for="{{ form.data_aplicacao.id_for_label }}" class="form-label fw-bold small text-dark mb-1">
+                                    Data de Aplicação <span class="text-danger">*</span>
+                                </label>
+                                {{ form.data_aplicacao }}
+                                {% if form.data_aplicacao.errors %}<div class="text-danger small mt-1">{{ form.data_aplicacao.errors|striptags }}</div>{% endif %}
+                            </div>
+                        </div>
+
+                        <!-- Contexto Inicial + Templates + Chips -->
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <label for="{{ form.contexto_inicial.id_for_label }}" class="form-label fw-bold small text-dark mb-0">
+                                    Contexto Inicial / Cenário do Problema <span class="text-danger">*</span>
+                                </label>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    {% if templates_contexto %}
+                                    <div class="d-flex align-items-center gap-1">
+                                        <small class="text-muted"><i class="fas fa-magic text-primary"></i></small>
+                                        <select id="selectTemplateContexto" class="form-select form-select-sm border-primary text-primary fw-semibold" style="width: auto; max-width: 240px;">
+                                            <option value="">-- Injetar Template --</option>
+                                            {% for t in templates_contexto %}
+                                                <option value="{{ t.texto }}">{{ t.titulo }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
                                     {% else %}
-                                        <div class="card-body text-center py-5">
-                                            <i class="fas fa-folder-open fa-3x text-muted mb-3"></i>
-                                            <h5>Nenhuma fonte cadastrada por você</h5>
-                                            <p class="text-muted small">Adicione arquivos PDFs para embasar a geração do Mimir RAG.</p>
-                                            <a href="{% url 'mimir:addFonte' %}" class="btn btn-sm btn-primary">
-                                                <i class="fas fa-plus me-1"></i> Cadastrar Nova Fonte
-                                            </a>
-                                        </div>
+                                    <a href="{% url 'mimir:criarTemplateContexto' %}" target="_blank" class="btn btn-xs btn-outline-primary">
+                                        <i class="fas fa-plus me-1"></i> Criar Template
+                                    </a>
                                     {% endif %}
-                                </div>
-                                {% if form.fontes.help_text %}<div class="form-text mb-2 text-muted"><i class="fas fa-info-circle me-1"></i> {{ form.fontes.help_text }}</div>{% endif %}
-                                {% if form.fontes.errors %}<div class="text-danger small mb-3">{% for error in form.fontes.errors %}{{ error }}{% endfor %}</div>{% endif %}
-                                
-                                <div class="d-flex justify-content-between mt-4">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="switchTab('objetivos-tab')">
-                                        <i class="fas fa-arrow-left me-2"></i> Voltar
-                                    </button>
-                                    <button type="submit" class="btn btn-success btn-lg px-5 shadow-sm" id="submitButton">
-                                        <i class="fas fa-magic me-2"></i> Gerar Estrutura do Caso
-                                    </button>
                                 </div>
                             </div>
 
+                            <div class="d-flex flex-wrap gap-1 mb-2">
+                                <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                        onclick="adicionarChipContexto('Inclua dados objetivos, métricas ou sinais relevantes na apresentação inicial.')">
+                                    + Dados Objetivos
+                                </button>
+                                <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                        onclick="adicionarChipContexto('Apresente resultados de exames, logs ou evidências técnicas para análise crítica na parte intermediária.')">
+                                    + Evidências / Exames
+                                </button>
+                                <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                        onclick="adicionarChipContexto('Insira um dilema ético, social ou de tomada de decisão sob restrição de recursos.')">
+                                    + Dilema Decisório
+                                </button>
+                                <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                        onclick="adicionarChipContexto('Estruture a evolução temporal do caso entre as partes, exigindo revisão de hipóteses.')">
+                                    + Evolução Temporal
+                                </button>
+                            </div>
+
+                            {{ form.contexto_inicial }}
+                            {% if form.contexto_inicial.help_text %}
+                                <div class="form-text small text-muted"><i class="fas fa-info-circle me-1"></i> {{ form.contexto_inicial.help_text }}</div>
+                            {% endif %}
+                            {% if form.contexto_inicial.errors %}<div class="text-danger small mt-1">{{ form.contexto_inicial.errors|striptags }}</div>{% endif %}
                         </div>
-                    </form>
+                    </div>
                 </div>
+
+                <!-- 2. Objetivos de Aprendizagem -->
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h5 class="mb-0 fw-bold text-dark fs-6">
+                                <i class="fas fa-bullseye text-success me-2"></i>2. Objetivos de Aprendizagem <span class="text-danger">*</span>
+                            </h5>
+                            <small class="text-muted">Selecione os objetivos que o aluno deverá atingir ao investigar e resolver este problema.</small>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-xs btn-outline-success fw-semibold" onclick="selecionarTodosObjetivosVisiveis(true)">
+                                <i class="fas fa-check-double me-1"></i>Marcar Todos
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" onclick="selecionarTodosObjetivosVisiveis(false)">
+                                Desmarcar
+                            </button>
+                            <a href="{% url 'mimir:criarObjetivo' %}" target="_blank" class="btn btn-xs btn-outline-primary fw-semibold">
+                                <i class="fas fa-plus me-1"></i>+ Novo Objetivo
+                            </a>
+                        </div>
+                    </div>
+                    <div class="card-body p-3">
+                        {% if form.objetivos.field.queryset.exists %}
+                            <div class="input-group input-group-sm mb-3">
+                                <span class="input-group-text bg-light"><i class="fas fa-search text-muted"></i></span>
+                                <input type="text" id="searchObjetivos" class="form-control" placeholder="Filtrar objetivos por palavra-chave...">
+                                <button class="btn btn-outline-secondary" type="button" id="clearObjetivos">Limpar</button>
+                            </div>
+
+                            <div class="list-container" id="containerObjetivos" style="max-height: 290px;">
+                                <div class="grid-checkboxes">
+                                    {% for obj in form.objetivos %}
+                                        <label for="{{ obj.id_for_label }}" class="item-objetivo-label">
+                                            {{ obj.tag }}
+                                            <span>{{ obj.choice_label }}</span>
+                                        </label>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-warning text-center py-4 mb-0">
+                                <i class="fas fa-bullseye fa-2x mb-2 d-block"></i>
+                                <div class="fw-bold small">Nenhum objetivo de aprendizagem cadastrado</div>
+                                <a href="{% url 'mimir:criarObjetivo' %}" class="btn btn-xs btn-primary mt-2">
+                                    <i class="fas fa-plus me-1"></i> Cadastrar Primeiro Objetivo
+                                </a>
+                            </div>
+                        {% endif %}
+                        {% if form.objetivos.errors %}<div class="text-danger small mt-2">{{ form.objetivos.errors|striptags }}</div>{% endif %}
+                    </div>
+                </div>
+
+                <!-- 3. Fontes de Referência (PDFs - RAG) -->
+                <div class="card border-0 shadow-sm">
+                    <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h5 class="mb-0 fw-bold text-dark fs-6">
+                                <i class="fas fa-book-open text-info me-2"></i>3. Fontes de Referência em PDF (RAG)
+                            </h5>
+                            <small class="text-muted">
+                                Selecione 1 ou mais PDFs como embasamento técnico, ou deixe desmarcado para gerar diretamente a partir do <strong>Contexto e Objetivos</strong>.
+                            </small>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-xs btn-outline-primary fw-semibold" onclick="selecionarTodasFontesVisiveis(true)">
+                                <i class="fas fa-check-double me-1"></i>Marcar Todas
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary" onclick="selecionarTodasFontesVisiveis(false)">
+                                Desmarcar
+                            </button>
+                            <a href="{% url 'mimir:addFontes' %}" class="btn btn-xs btn-outline-success fw-semibold">
+                                <i class="fas fa-upload me-1"></i>+ Novo PDF
+                            </a>
+                        </div>
+                    </div>
+                    <div class="card-body p-3">
+                        {% if form.fontes.field.queryset.exists %}
+                            <div class="input-group input-group-sm mb-3">
+                                <span class="input-group-text bg-light"><i class="fas fa-search text-muted"></i></span>
+                                <input type="text" id="searchFontes" class="form-control" placeholder="Buscar fonte PDF pelo nome...">
+                                <button class="btn btn-outline-secondary" type="button" id="clearFontes">Limpar</button>
+                            </div>
+
+                            <div class="list-container" id="containerFontes" style="max-height: 290px;">
+                                <div class="grid-checkboxes">
+                                    {% for fonte in form.fontes %}
+                                        <label for="{{ fonte.id_for_label }}" class="item-fonte-label">
+                                            {{ fonte.tag }}
+                                            <span>{{ fonte.choice_label }}</span>
+                                        </label>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-light border text-center py-4 mb-0">
+                                <i class="fas fa-file-pdf fa-2x text-muted mb-2 d-block"></i>
+                                <div class="fw-bold text-dark small">Nenhuma fonte PDF acessível ainda</div>
+                                <p class="text-muted small mb-2">
+                                    Você pode gerar o problema usando o <strong>Contexto e os Objetivos</strong> acima, ou enviar um PDF para embasamento via RAG.
+                                </p>
+                                <a href="{% url 'mimir:addFontes' %}" class="btn btn-xs btn-outline-primary">
+                                    <i class="fas fa-plus me-1"></i> Cadastrar Fonte PDF (Opcional)
+                                </a>
+                            </div>
+                        {% endif %}
+                        {% if form.fontes.errors %}<div class="text-danger small mt-2">{{ form.fontes.errors|striptags }}</div>{% endif %}
+                    </div>
+                </div>
+
             </div>
 
-            <div class="card mt-4 border-0 bg-light text-secondary">
-                <div class="card-body py-3 d-flex align-items-center">
-                    <i class="fas fa-info-circle fa-lg text-primary me-3"></i>
-                    <small class="mb-0">
-                        O motor do <strong>Mimir</strong> processará as fontes anexadas em fatias através de RAG para gerar dados estruturados (Queixas, Sinais Vitais, Exames e Evolução clínica) de acordo com o número de partes escolhido.
-                    </small>
+            <!-- Coluna Lateral: Resumo em Tempo Real e Botão de Geração Sempre Visível -->
+            <div class="col-lg-4">
+                <div class="card border-0 shadow-sm sticky-top" style="top: 1.25rem;">
+                    <div class="card-header bg-dark text-white py-3">
+                        <h5 class="mb-0 fw-bold fs-6">
+                            <i class="fas fa-bolt text-warning me-2"></i>Resumo do Problema PBL
+                        </h5>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="mb-3 pb-2 border-bottom">
+                            <div class="small text-muted">Título do Problema:</div>
+                            <div class="fw-bold text-dark" id="resumoTituloProblema">-- Informe um título --</div>
+                            <div class="small text-info mt-1 d-none" id="resumoTituloApresentacao"></div>
+                        </div>
+
+                        <div class="mb-3 pb-2 border-bottom">
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <div class="small text-muted">Assunto:</div>
+                                    <div class="fw-semibold text-dark small" id="resumoAssuntoNome">-- Selecione --</div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="small text-muted">Tema:</div>
+                                    <div class="fw-semibold text-dark small" id="resumoTemaNome">-- Selecione --</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 pb-2 border-bottom">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small text-muted">Estrutura do Caso:</span>
+                                <span id="badgeNumPartes" class="badge bg-primary">3 parte(s)</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="small text-muted">Aplicação:</span>
+                                <span id="resumoDataAplicacao" class="small fw-semibold text-dark">-- Não definida --</span>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 pb-2 border-bottom">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small text-muted">Objetivos Selecionados:</span>
+                                <span id="count-objetivos" class="badge bg-danger">0 objetivos</span>
+                            </div>
+                            <ul class="list-group list-group-flush small" id="listaResumoObjetivos" style="max-height: 150px; overflow-y: auto;">
+                                <li class="list-group-item px-0 py-1 text-muted fst-italic bg-transparent">
+                                    Nenhum objetivo marcado ainda.
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="small text-muted">Base de Conhecimento:</span>
+                                <span class="badge bg-secondary" id="count-fontes">Direto por Contexto</span>
+                            </div>
+                        </div>
+
+                        <div id="alertaValidacaoInline" class="alert alert-warning small py-2 d-none mb-3"></div>
+
+                        <button type="submit" class="btn btn-success btn-lg w-100 fw-bold py-3 shadow-sm" id="submitButton">
+                            <i class="fas fa-magic me-2"></i> Gerar Problema com IA
+                        </button>
+
+                        <div class="text-center mt-2">
+                            <small class="text-muted" style="font-size: 0.74rem;">
+                                O Mimir estruturará cada parte sequencialmente e você poderá editar, regerar partes e criar o Guia do Tutor depois.
+                            </small>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
+    </form>
 </div>
 
 <!-- Modal de Carregamento -->
@@ -240,8 +428,10 @@
                 <div class="spinner-border text-primary my-3" style="width: 3.5rem; height: 3.5rem; border-width: 0.35em;" role="status">
                     <span class="visually-hidden">Processando...</span>
                 </div>
-                <h5 class="mt-2 fw-bold text-dark">Alinhando Embeddings com LLM</h5>
-                <p class="text-muted small px-3">Isso pode levar até um minuto devido à análise semântica dos documentos e estruturação sequencial do problema PBL. Não recarregue a página.</p>
+                <h5 class="mt-2 fw-bold text-dark">Estruturando o Problema PBL com IA</h5>
+                <p class="text-muted small px-3">
+                    O Mimir está analisando o contexto, os objetivos e as fontes selecionadas para construir cada parte sequencialmente. Aguarde sem recarregar a página.
+                </p>
                 <div class="progress mx-4 mt-3" style="height: 6px; border-radius: 3px;">
                     <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" role="progressbar" style="width: 100%"></div>
                 </div>
@@ -251,279 +441,351 @@
 </div>
 
 <script>
-// Troca de Abas Manual via Botão "Avançar/Voltar"
-function switchTab(tabId) {
-    const triggerEl = document.getElementById(tabId);
-    if (triggerEl) {
-        triggerEl.click();
+function alternarCriacaoRapidaAssunto(forcarEstado = null) {
+    const boxSelect = document.getElementById('boxSelectAssuntoExistente');
+    const boxNovo = document.getElementById('boxInputNovoAssunto');
+    const inpNovo = document.getElementById('inputNovoAssuntoNome');
+    const mostrarNovo = forcarEstado !== null ? forcarEstado : boxNovo.classList.contains('d-none');
+
+    if (mostrarNovo) {
+        boxNovo.classList.remove('d-none');
+        boxSelect.classList.add('opacity-50');
+        inpNovo.focus();
+    } else {
+        boxNovo.classList.add('d-none');
+        boxSelect.classList.remove('opacity-50');
+        inpNovo.value = '';
+    }
+    atualizarPainelResumoProblema();
+}
+
+function alternarCriacaoRapidaTema(forcarEstado = null) {
+    const boxSelect = document.getElementById('boxSelectTemaExistente');
+    const boxNovo = document.getElementById('boxInputNovoTema');
+    const inpNovo = document.getElementById('inputNovoTemaNome');
+    const mostrarNovo = forcarEstado !== null ? forcarEstado : boxNovo.classList.contains('d-none');
+
+    if (mostrarNovo) {
+        boxNovo.classList.remove('d-none');
+        boxSelect.classList.add('opacity-50');
+        inpNovo.focus();
+    } else {
+        boxNovo.classList.add('d-none');
+        boxSelect.classList.remove('opacity-50');
+        inpNovo.value = '';
+    }
+    atualizarPainelResumoProblema();
+}
+
+function getNumPartesInput() {
+    return document.getElementById('{{ form.num_partes.id_for_label }}') || document.querySelector('input[name="num_partes"]');
+}
+
+function ajustarNumPartes(delta) {
+    const inp = getNumPartesInput();
+    if (!inp) return;
+    const atual = parseInt(inp.value || '3', 10) || 3;
+    inp.value = Math.max(1, Math.min(10, atual + delta));
+    atualizarPainelResumoProblema();
+}
+
+function setNumPartes(valor) {
+    const inp = getNumPartesInput();
+    if (!inp) return;
+    inp.value = Math.max(1, Math.min(10, valor));
+    atualizarPainelResumoProblema();
+}
+
+function adicionarChipContexto(texto) {
+    const area = document.getElementById('{{ form.contexto_inicial.id_for_label }}') || document.querySelector('textarea[name="contexto_inicial"]');
+    if (!area) return;
+    const atual = area.value.trim();
+    area.value = atual ? `${atual}\n- ${texto}` : `- ${texto}`;
+    area.focus();
+    atualizarPainelResumoProblema();
+}
+
+function selecionarTodosObjetivosVisiveis(marcar) {
+    document.querySelectorAll('#containerObjetivos .item-objetivo-label').forEach(lbl => {
+        if (lbl.style.display !== 'none') {
+            const cb = lbl.querySelector('input[type="checkbox"]');
+            if (cb) cb.checked = marcar;
+        }
+    });
+    atualizarPainelResumoProblema();
+}
+
+function selecionarTodasFontesVisiveis(marcar) {
+    document.querySelectorAll('#containerFontes .item-fonte-label').forEach(lbl => {
+        if (lbl.style.display !== 'none') {
+            const cb = lbl.querySelector('input[type="checkbox"]');
+            if (cb) cb.checked = marcar;
+        }
+    });
+    atualizarPainelResumoProblema();
+}
+
+function atualizarPainelResumoProblema() {
+    // 1. Títulos
+    const tituloVal = (document.getElementById('inputTituloProblema')?.value || '').trim();
+    const tituloApresVal = (document.getElementById('inputTituloApresentacao')?.value || '').trim();
+    const resumoTitulo = document.getElementById('resumoTituloProblema');
+    const resumoApres = document.getElementById('resumoTituloApresentacao');
+
+    if (resumoTitulo) {
+        if (tituloVal) {
+            resumoTitulo.textContent = tituloVal;
+        } else {
+            resumoTitulo.innerHTML = '<span class="text-danger">-- Informe um título --</span>';
+        }
+    }
+    if (resumoApres) {
+        if (tituloApresVal) {
+            resumoApres.classList.remove('d-none');
+            resumoApres.innerHTML = `<i class="fas fa-eye-slash me-1"></i>Aluno verá: <strong>${tituloApresVal}</strong>`;
+        } else {
+            resumoApres.classList.add('d-none');
+        }
+    }
+
+    // 2. Assunto e Tema
+    const selAssunto = document.getElementById('{{ form.assunto.id_for_label }}') || document.querySelector('select[name="assunto"]');
+    const novoAssunto = (document.getElementById('inputNovoAssuntoNome')?.value || '').trim();
+    const resumoAssunto = document.getElementById('resumoAssuntoNome');
+    if (resumoAssunto) {
+        if (novoAssunto) {
+            resumoAssunto.innerHTML = `<span class="badge bg-primary me-1">Novo</span>${novoAssunto}`;
+        } else if (selAssunto && selAssunto.value) {
+            resumoAssunto.textContent = selAssunto.options[selAssunto.selectedIndex]?.text || '';
+        } else {
+            resumoAssunto.innerHTML = '<span class="text-danger">-- Selecione --</span>';
+        }
+    }
+
+    const selTema = document.getElementById('{{ form.tema.id_for_label }}') || document.querySelector('select[name="tema"]');
+    const novoTema = (document.getElementById('inputNovoTemaNome')?.value || '').trim();
+    const resumoTema = document.getElementById('resumoTemaNome');
+    if (resumoTema) {
+        if (novoTema) {
+            resumoTema.innerHTML = `<span class="badge bg-info text-dark me-1">Novo</span>${novoTema}`;
+        } else if (selTema && selTema.value) {
+            resumoTema.textContent = selTema.options[selTema.selectedIndex]?.text || '';
+        } else {
+            resumoTema.innerHTML = '<span class="text-danger">-- Selecione --</span>';
+        }
+    }
+
+    // 3. Partes & Data
+    const numPartesInp = getNumPartesInput();
+    const numPartes = Math.max(1, parseInt(numPartesInp?.value || '3', 10) || 3);
+    const badgePartes = document.getElementById('badgeNumPartes');
+    if (badgePartes) badgePartes.textContent = `${numPartes} parte(s)`;
+
+    const dataInp = document.getElementById('{{ form.data_aplicacao.id_for_label }}') || document.querySelector('input[name="data_aplicacao"]');
+    const resumoData = document.getElementById('resumoDataAplicacao');
+    if (resumoData) {
+        if (dataInp && dataInp.value) {
+            const dt = dataInp.value.replace('T', ' ');
+            resumoData.textContent = dt;
+        } else {
+            resumoData.innerHTML = '<span class="text-danger">-- Defina a data --</span>';
+        }
+    }
+
+    // 4. Objetivos
+    const cbsObj = Array.from(document.querySelectorAll('input[name="objetivos"]:checked'));
+    const badgeObj = document.getElementById('count-objetivos');
+    const ulObj = document.getElementById('listaResumoObjetivos');
+    if (badgeObj) {
+        badgeObj.textContent = `${cbsObj.length} objetivo(s)`;
+        badgeObj.className = cbsObj.length > 0 ? 'badge bg-success' : 'badge bg-danger';
+    }
+    if (ulObj) {
+        ulObj.innerHTML = '';
+        if (cbsObj.length === 0) {
+            ulObj.innerHTML = '<li class="list-group-item px-0 py-1 text-muted fst-italic bg-transparent">Nenhum objetivo marcado ainda.</li>';
+        } else {
+            cbsObj.forEach(cb => {
+                const texto = cb.closest('label')?.textContent?.trim() || 'Objetivo';
+                const li = document.createElement('li');
+                li.className = 'list-group-item px-0 py-1 d-flex align-items-start gap-1 bg-transparent';
+                li.innerHTML = `<i class="fas fa-check text-success mt-1" style="font-size: 0.7rem;"></i><span class="text-dark small">${texto}</span>`;
+                ulObj.appendChild(li);
+            });
+        }
+    }
+
+    // 5. Fontes PDF
+    const numFontes = document.querySelectorAll('input[name="fontes"]:checked').length;
+    const badgeFontes = document.getElementById('count-fontes');
+    if (badgeFontes) {
+        if (numFontes > 0) {
+            badgeFontes.textContent = `${numFontes} PDF(s) selecionado(s)`;
+            badgeFontes.className = 'badge bg-info text-dark';
+        } else {
+            badgeFontes.textContent = 'Direto por Contexto';
+            badgeFontes.className = 'badge bg-secondary';
+        }
     }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    
-    // --- SCRIPT À PROVA DE FALHAS PARA ALTERNÂNCIA DE ABAS ---
-    const tabs = document.querySelectorAll('.custom-tab');
-    const panes = document.querySelectorAll('.custom-pane');
+    // Estiliza o input num_partes dentro do stepper
+    const numPartesInp = getNumPartesInput();
+    if (numPartesInp) {
+        numPartesInp.classList.add('text-center', 'fw-bold', 'font-monospace');
+    }
 
-    tabs.forEach(tab => {
-        tab.addEventListener('click', function(e) {
-            e.preventDefault();
-            
-            // 1. Remove 'active' de todas as abas
-            tabs.forEach(t => t.classList.remove('active'));
-            
-            // 2. Remove 'show' e 'active' de todos os painéis
-            panes.forEach(p => p.classList.remove('show', 'active'));
-            
-            // 3. Adiciona 'active' na aba clicada
-            this.classList.add('active');
-            
-            // 4. Exibe o painel correspondente
-            const targetSelector = this.getAttribute('data-bs-target');
-            const targetPane = document.querySelector(targetSelector);
-            if (targetPane) {
-                targetPane.classList.add('active');
-                setTimeout(() => targetPane.classList.add('show'), 50);
-            }
-        });
-    });
-    
-    // --- LÓGICA DE INJEÇÃO DO TEMPLATE DO CONTEXTO ---
+    // Abre criação rápida se o usuário ainda não tem Assunto ou Tema
+    const selAssunto = document.getElementById('{{ form.assunto.id_for_label }}') || document.querySelector('select[name="assunto"]');
+    if (selAssunto && selAssunto.options.length <= 1 && !selAssunto.value) {
+        alternarCriacaoRapidaAssunto(true);
+    }
+    const selTema = document.getElementById('{{ form.tema.id_for_label }}') || document.querySelector('select[name="tema"]');
+    if (selTema && selTema.options.length <= 1 && !selTema.value) {
+        alternarCriacaoRapidaTema(true);
+    }
+
+    // Injeção de template de contexto
     const selectTemplate = document.getElementById('selectTemplateContexto');
-    const textareaContexto = document.getElementById('{{ form.contexto_inicial.id_for_label }}');
-
+    const textareaContexto = document.getElementById('{{ form.contexto_inicial.id_for_label }}') || document.querySelector('textarea[name="contexto_inicial"]');
     if (selectTemplate && textareaContexto) {
         selectTemplate.addEventListener('change', function() {
             const textoTemplate = this.value;
-            
-            if (textoTemplate) {
-                // Se o usuário já tiver digitado algo, pede confirmação para não apagar por acidente
-                if (textareaContexto.value.trim() !== "") {
-                    const confirmar = confirm("Atenção: A seleção deste template irá substituir o texto que você já digitou. Deseja continuar?");
-                    if (!confirmar) {
-                        this.value = ""; // Reseta o select
-                        return;
-                    }
+            if (!textoTemplate) return;
+            if (textareaContexto.value.trim() !== '') {
+                if (!confirm('Atenção: A seleção deste template substituirá o texto atual do contexto. Deseja continuar?')) {
+                    this.value = '';
+                    return;
                 }
-                // Injeta o conteúdo estruturado no textarea
-                textareaContexto.value = textoTemplate;
             }
+            textareaContexto.value = textoTemplate;
+            atualizarPainelResumoProblema();
         });
     }
 
-    // --- LÓGICA DE FILTRO DOS OBJETIVOS DE APRENDIZAGEM ---
+    // Busca de Objetivos
     const searchObjetivos = document.getElementById('searchObjetivos');
     const containerObjetivos = document.getElementById('containerObjetivos');
-    
     if (searchObjetivos && containerObjetivos) {
-        const labelsObjetivos = containerObjetivos.querySelectorAll('label');
-        
         searchObjetivos.addEventListener('input', function(e) {
             const term = e.target.value.toLowerCase().trim();
-            labelsObjetivos.forEach(label => {
-                const text = label.textContent.toLowerCase();
-                if (text.includes(term)) {
-                    label.style.setProperty('display', 'flex', 'important');
-                } else {
-                    label.style.setProperty('display', 'none', 'important');
-                }
+            containerObjetivos.querySelectorAll('.item-objetivo-label').forEach(label => {
+                label.style.setProperty('display', label.textContent.toLowerCase().includes(term) ? 'flex' : 'none', 'important');
             });
         });
-        
-        document.getElementById('clearObjetivos').addEventListener('click', function() {
+        document.getElementById('clearObjetivos')?.addEventListener('click', function() {
             searchObjetivos.value = '';
-            labelsObjetivos.forEach(label => label.style.setProperty('display', 'flex', 'important'));
-            updateCounters();
+            containerObjetivos.querySelectorAll('.item-objetivo-label').forEach(label => {
+                label.style.setProperty('display', 'flex', 'important');
+            });
         });
     }
 
-    // --- LÓGICA DE FILTRO DAS FONTES DE REFERÊNCIA ---
+    // Busca de Fontes PDF
     const searchFontes = document.getElementById('searchFontes');
     const containerFontes = document.getElementById('containerFontes');
-    
     if (searchFontes && containerFontes) {
-        const labelsFontes = containerFontes.querySelectorAll('label');
-        
         searchFontes.addEventListener('input', function(e) {
             const term = e.target.value.toLowerCase().trim();
-            labelsFontes.forEach(label => {
-                const text = label.textContent.toLowerCase();
-                if (text.includes(term)) {
-                    label.style.setProperty('display', 'flex', 'important');
-                } else {
-                    label.style.setProperty('display', 'none', 'important');
-                }
+            containerFontes.querySelectorAll('.item-fonte-label').forEach(label => {
+                label.style.setProperty('display', label.textContent.toLowerCase().includes(term) ? 'flex' : 'none', 'important');
             });
         });
-        
-        document.getElementById('clearFontes').addEventListener('click', function() {
+        document.getElementById('clearFontes')?.addEventListener('click', function() {
             searchFontes.value = '';
-            labelsFontes.forEach(label => label.style.setProperty('display', 'flex', 'important'));
-            updateCounters();
+            containerFontes.querySelectorAll('.item-fonte-label').forEach(label => {
+                label.style.setProperty('display', 'flex', 'important');
+            });
         });
     }
 
-    // --- ENGENHARIA DOS CONTADORES (BADGES DE SELEÇÃO) ---
-    function updateCounters() {
-        const numObjetivos = document.querySelectorAll('input[name="objetivos"]:checked').length;
-        const numFontes = document.querySelectorAll('input[name="fontes"]:checked').length;
-        
-        const badgeObj = document.getElementById('count-objetivos');
-        const badgeFontes = document.getElementById('count-fontes');
-        
-        if (badgeObj) {
-            badgeObj.textContent = numObjetivos;
-            badgeObj.className = numObjetivos > 0 ? "badge bg-success ms-1" : "badge bg-secondary ms-1";
-        }
-        if (badgeFontes) {
-            badgeFontes.textContent = numFontes;
-            badgeFontes.className = numFontes > 0 ? "badge bg-success ms-1" : "badge bg-secondary ms-1";
-        }
-    }
+    const formEl = document.getElementById('gerarProblemaForm');
+    formEl.addEventListener('input', atualizarPainelResumoProblema);
+    formEl.addEventListener('change', atualizarPainelResumoProblema);
+    atualizarPainelResumoProblema();
 
-    document.getElementById('gerarProblemaForm').addEventListener('change', updateCounters);
-    updateCounters(); // Executa carga inicial
+    // Validação inline amigável antes de enviar
+    formEl.addEventListener('submit', function(e) {
+        const alerta = document.getElementById('alertaValidacaoInline');
+        const tituloInput = document.getElementById('inputTituloProblema');
+        const novoAssunto = (document.getElementById('inputNovoAssuntoNome')?.value || '').trim();
+        const novoTema = (document.getElementById('inputNovoTemaNome')?.value || '').trim();
+        const dataInp = document.getElementById('{{ form.data_aplicacao.id_for_label }}') || document.querySelector('input[name="data_aplicacao"]');
+        const objetivosSel = document.querySelectorAll('input[name="objetivos"]:checked');
 
-    // --- VALIDAÇÃO E ENVIO DO FORMULÁRIO ---
-    document.getElementById('gerarProblemaForm').addEventListener('submit', function(e) {
-        e.preventDefault();
-        
-        // Pega os campos soltos que inserimos (Títulos)
-        const tituloInput = document.querySelector('input[name="titulo"]');
-        
-        const tema = document.getElementById('{{ form.tema.id_for_label }}');
-        const assunto = document.getElementById('{{ form.assunto.id_for_label }}');
-        const objetivosSelecionados = document.querySelectorAll('input[name="objetivos"]:checked');
-        const contexto = document.getElementById('{{ form.contexto_inicial.id_for_label }}');
-        
-        if (!tituloInput.value.trim()) {
-            switchTab('config-tab');
-            tituloInput.focus();
-            alert('Atenção: O Título do Problema é obrigatório.');
+        const mostrarErro = (msg, focusEl) => {
+            e.preventDefault();
+            alerta.className = 'alert alert-danger small py-2 mb-3';
+            alerta.innerHTML = `<i class="fas fa-exclamation-triangle me-1"></i>${msg}`;
+            if (focusEl) focusEl.focus();
             return false;
-        }
+        };
 
-        if (!tema.value || !assunto.value) {
-            switchTab('config-tab');
-            alert('Atenção: Escolha o Tema e o Assunto do problema.');
-            return false;
+        if (!tituloInput?.value.trim()) {
+            return mostrarErro('Informe o <strong>Título do Problema</strong>.', tituloInput);
+        }
+        if (!novoAssunto && !(selAssunto && selAssunto.value)) {
+            return mostrarErro('Selecione um <strong>Assunto</strong> ou clique em <strong>+ Novo Assunto</strong>.', selAssunto);
+        }
+        if (!novoTema && !(selTema && selTema.value)) {
+            return mostrarErro('Selecione um <strong>Tema</strong> ou clique em <strong>+ Novo Tema</strong>.', selTema);
+        }
+        if (!dataInp?.value) {
+            return mostrarErro('Informe a <strong>Data de Aplicação</strong> do problema.', dataInp);
+        }
+        if (!textareaContexto?.value.trim()) {
+            return mostrarErro('Preencha o <strong>Contexto Inicial</strong> do cenário.', textareaContexto);
+        }
+        if (objetivosSel.length === 0) {
+            return mostrarErro('Selecione pelo menos <strong>1 Objetivo de Aprendizagem</strong> na seção 2.', document.getElementById('searchObjetivos'));
         }
 
-        if (!contexto.value.trim()) {
-            switchTab('config-tab');
-            contexto.focus();
-            alert('Atenção: O Contexto Inicial do cenário é obrigatório.');
-            return false;
-        }
-        
-        if (objetivosSelecionados.length === 0) {
-            switchTab('objetivos-tab');
-            alert('Por favor, selecione ao menos um Objetivo de Aprendizagem.');
-            return false;
-        }
-        
-        // Ativação do Modal de processamento
+        alerta.classList.add('d-none');
         const loadingModal = new bootstrap.Modal(document.getElementById('loadingModal'));
         loadingModal.show();
-        
+
         const submitBtn = document.getElementById('submitButton');
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Processando Tokens...';
-        
-        setTimeout(() => {
-            this.submit();
-        }, 600);
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Gerando Problema com IA...';
     });
 });
 </script>
 
 <style>
-/* Container principal com rolagem vertical livre */
+.btn-xs { padding: 0.2rem 0.55rem; font-size: 0.76rem; border-radius: 0.35rem; }
 .list-container {
-    min-height: 450px; /* Garante uma altura mínima para não ficar espremido vazio */
-    max-height: 65vh;  /* Expande até 65% da altura total do monitor do usuário */
+    max-height: 320px;
     overflow-y: auto;
     background-color: #f8f9fc;
     border-radius: 8px;
-    padding: 12px;
+    padding: 10px;
 }
-
-/* Remove margens e marcas de listas caso o Django use a estrutura ul/li */
-.grid-checkboxes ul, 
-.grid-checkboxes li {
-    list-style: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    width: 100% !important;
-}
-
-/* Força os containers internos do Django a ocuparem a largura total */
-.grid-checkboxes > div,
-.grid-checkboxes > div > div {
-    width: 100% !important;
-}
-
-/* Estiliza o <label> de cada opção como o card de largura total e altura dinâmica */
 .grid-checkboxes label {
     display: flex !important;
-    align-items: flex-start !important; 
+    align-items: center !important;
     width: 100% !important;
-    height: auto !important; 
     background: #ffffff;
-    padding: 14px 16px !important;
-    margin-bottom: 8px !important; 
+    padding: 10px 14px !important;
+    margin-bottom: 6px !important;
     border: 1px solid #e3e6f0 !important;
     border-radius: 8px !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
     cursor: pointer;
     transition: all 0.15s ease-in-out;
-    
-    white-space: normal !important;
-    word-break: break-word !important;
-    font-weight: normal !important;
-    font-size: 0.95rem;
-    color: #4e5166;
+    font-size: 0.9rem;
 }
-
-/* Ajusta a caixa de seleção de forma limpa */
 .grid-checkboxes input[type="checkbox"] {
-    flex-shrink: 0; 
-    width: 1.2em !important;
-    height: 1.2em !important;
-    margin-top: 3px !important;
-    margin-right: 12px !important; 
-    margin-left: 0 !important;     
+    width: 1.15em !important;
+    height: 1.15em !important;
+    margin-right: 10px !important;
     cursor: pointer;
+    flex-shrink: 0;
 }
-
-.grid-checkboxes label:hover {
-    border-color: #bac8f3 !important;
-    background-color: #ffffff !important;
-    box-shadow: 0 3px 8px rgba(78, 115, 223, 0.06) !important;
-}
-
 .grid-checkboxes label:has(input:checked) {
-    border-color: #4e73df !important;
-    background-color: #f4f7fe !important;
-    color: #2e59d9 !important;
-    font-weight: 500 !important;
-}
-
-.nav-pills .nav-link {
-    color: #6e707e;
-    background-color: #f8f9fc;
-    border: 1px solid #e3e6f0;
-    margin: 0 4px;
-}
-
-.nav-pills .nav-link.active {
-    background-color: #4e73df;
-    color: #fff;
-    border-color: #4e73df;
-}
-
-.modal-backdrop {
-    opacity: 0.7 !important;
+    border-color: #2c5aa0 !important;
+    background-color: #eff6ff !important;
+    color: #1e3d72 !important;
+    font-weight: 600 !important;
 }
 </style>
 {% endblock %}

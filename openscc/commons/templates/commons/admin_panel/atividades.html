@@ -1,0 +1,122 @@
+{% extends "commons/admin_panel/base_admin.html" %}
+
+{% block adminTitle %}Atividades &amp; Presenças{% endblock %}
+
+{% block adminContent %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h2 class="fw-bold text-dark mb-1"><i class="fas fa-chalkboard text-primary me-2"></i>Atividades, Inscritos &amp; Presenças</h2>
+        <p class="text-muted mb-0">Crie atividades, consulte listas de inscritos, emita certificados e gere relatórios imprimíveis de presenças confirmadas.</p>
+    </div>
+    <button type="button" class="btn btn-primary fw-semibold shadow-sm" data-bs-toggle="collapse" data-bs-target="#collapseNovaAtividade">
+        <i class="fas fa-plus me-1"></i> Nova Atividade
+    </button>
+</div>
+
+<!-- Nova Atividade -->
+<div class="collapse mb-4 {% if form.errors %}show{% endif %}" id="collapseNovaAtividade">
+    <div class="card border-0 shadow-sm rounded-4">
+        <div class="card-header bg-primary text-white py-3 px-4">
+            <h5 class="mb-0 fw-bold">Cadastrar Nova Atividade</h5>
+        </div>
+        <div class="card-body p-4">
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="criar">
+                <div class="row g-3">
+                    {% for field in form %}
+                    <div class="{% if field.name == 'descricao' %}col-12{% else %}col-md-6{% endif %}">
+                        <label class="form-label fw-semibold">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|striptags }}</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                    <div class="col-12 text-end">
+                        <button type="submit" class="btn btn-primary fw-semibold px-4">Salvar Atividade</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Filtro -->
+<div class="card border-0 shadow-sm rounded-4 mb-4">
+    <div class="card-body py-3">
+        <form method="get" class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Buscar atividade por nome ou local...">
+            </div>
+            <div class="col-md-4">
+                <select name="conferencia" class="form-select form-select-sm">
+                    <option value="">Todas as conferências</option>
+                    {% for c in conferencias %}
+                    <option value="{{ c.id }}" {% if conferencia_id == c.id|stringformat:"s" %}selected{% endif %}>{{ c.sigla }} - {{ c.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary flex-fill">Filtrar</button>
+                <a href="{% url 'commons:admin_atividades' %}" class="btn btn-sm btn-outline-secondary">Limpar</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Tabela + Ações em Lote -->
+<form method="post">
+    {% csrf_token %}
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
+            <span class="fw-semibold text-dark">Atividades ({{ atividades|length }})</span>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" name="acao" value="ver_inscritos" class="btn btn-sm btn-outline-primary fw-semibold">
+                    <i class="fas fa-users me-1"></i> Ver Inscritos (Selecionadas)
+                </button>
+                <button type="submit" name="acao" value="relatorio_presencas" formtarget="_blank" class="btn btn-sm btn-success fw-semibold">
+                    <i class="fas fa-print me-1"></i> Relatório de Presenças (Selecionadas)
+                </button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4" style="width: 40px;">
+                            <input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('.atv-chk').forEach(c => c.checked = this.checked)">
+                        </th>
+                        <th>Atividade</th>
+                        <th>Conferência</th>
+                        <th>Data / Local</th>
+                        <th class="text-end pe-4">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for atv in atividades %}
+                    <tr>
+                        <td class="ps-4"><input type="checkbox" name="atividade_ids" value="{{ atv.id }}" class="form-check-input atv-chk"></td>
+                        <td>
+                            <div class="fw-bold text-dark">{{ atv.nome }}</div>
+                            <small class="text-muted">{{ atv.tipo.nome }}{% if atv.palestrante %} &bull; {{ atv.palestrante.nome }}{% endif %}</small>
+                        </td>
+                        <td><span class="badge bg-light text-dark border">{{ atv.conferencia.sigla }}</span></td>
+                        <td class="small">
+                            <div>{{ atv.data|date:"d/m/Y H:i" }}</div>
+                            <div class="text-muted">{{ atv.local }}</div>
+                        </td>
+                        <td class="text-end pe-4">
+                            <a href="/inscritos/?ids={{ atv.id }}" class="btn btn-sm btn-outline-info me-1" title="Lista de Inscritos"><i class="fas fa-users"></i></a>
+                            <a href="{% url 'commons:admin_relatorio_presencas' atv.id %}" target="_blank" class="btn btn-sm btn-outline-success me-1" title="Relatório de Presenças Confirmadas"><i class="fas fa-clipboard-check"></i></a>
+                            <a href="{% url 'submission:emitirCertificadoAtividade' atv.id %}" class="btn btn-sm btn-outline-warning me-1" title="Emitir Certificados"><i class="fas fa-certificate"></i></a>
+                            <a href="{% url 'commons:admin_atividade_editar' atv.id %}" class="btn btn-sm btn-outline-primary" title="Editar"><i class="fas fa-edit"></i></a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center py-4 text-muted">Nenhuma atividade encontrada.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</form>
+{% endblock %}

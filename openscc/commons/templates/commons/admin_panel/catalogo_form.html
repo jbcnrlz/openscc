@@ -1,0 +1,62 @@
+{% extends "commons/admin_panel/base_admin.html" %}
+
+{% block adminTitle %}{{ titulo }}{% endblock %}
+
+{% block adminContent %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <a href="{{ voltar_url }}" class="btn btn-sm btn-outline-secondary mb-2">
+            <i class="fas fa-arrow-left me-1"></i> Voltar
+        </a>
+        <h2 class="fw-bold text-dark mb-0">{{ titulo }}</h2>
+    </div>
+    {% if permite_excluir %}
+    <form method="post" onsubmit="return confirm('Deseja realmente excluir este registro? Esta ação não pode ser desfeita.');">
+        {% csrf_token %}
+        <input type="hidden" name="acao" value="excluir">
+        <button type="submit" class="btn btn-outline-danger fw-semibold">
+            <i class="fas fa-trash-alt me-1"></i> Excluir Registro
+        </button>
+    </form>
+    {% endif %}
+</div>
+
+<div class="card border-0 shadow-sm rounded-4">
+    <div class="card-body p-4">
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+            {% endif %}
+
+            <div class="row g-3">
+                {% for field in form %}
+                <div class="{% if field.field.widget.input_type == 'checkbox' %}col-md-6 d-flex align-items-center pt-3{% elif field.name in 'descricao,conteudoHtml,textoParaLLM,layoutGuiaTutor,resumo_llm,insights_llm,instituicoes_config,assinaturas_config,css_customizado' %}col-12{% else %}col-md-6{% endif %}">
+                    {% if field.field.widget.input_type == 'checkbox' %}
+                        <div class="form-check form-switch">
+                            {{ field }}
+                            <label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                        </div>
+                    {% else %}
+                        <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}<div class="form-text small">{{ field.help_text }}</div>{% endif %}
+                    {% endif %}
+                    {% if field.errors %}
+                        <div class="text-danger small mt-1 fw-semibold">{{ field.errors|striptags }}</div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                <a href="{{ voltar_url }}" class="btn btn-outline-secondary px-4">Cancelar</a>
+                <button type="submit" class="btn btn-primary fw-semibold px-4">
+                    <i class="fas fa-save me-1"></i> Salvar
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

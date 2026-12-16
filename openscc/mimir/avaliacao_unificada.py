@@ -619,23 +619,24 @@ def inserir_questoes_sensacao_padrao(prova, user) -> int:
     return adicionadas
 
 
-def preencher_questoes_do_banco(prova) -> dict:
+def preencher_questoes_do_banco(prova, user=None) -> dict:
     """
-    Busca perguntas já existentes no Banco de Questões do Mimir para os assuntos do módulo
+    Busca perguntas já existentes nos assuntos vinculados ao usuário no Banco de Questões
     e preenche automaticamente as vagas restantes de cada seção da Avaliação Unificada.
     """
-    from .models import Pergunta
+    from .models import Assunto, Pergunta
 
     descricao_limpa, meta = extrair_meta_unificada(prova.descricao)
     if not meta:
         return {"total": 0}
 
+    user_ref = user or prova.user
+    assuntos_acessiveis = Assunto.para_usuario(user_ref)
+
     estrutura = construir_estrutura_unificada(prova)
     q_map = dict(meta.get("question_map") or {})
     ids_ja_na_prova = set(prova.perguntas.values_list("id", flat=True))
     adicionadas = 0
-
-    from django.db.models import Q
 
     # 1. Parte III — Questões Objetivas por Matéria (Assunto) do Módulo
     sec_mat = estrutura["secoes"].get("materia_objetivas", {})
@@ -645,7 +646,8 @@ def preencher_questoes_do_banco(prova) -> dict:
             continue
         assunto_obj = sub["assunto"]
         candidatas = Pergunta.objects.filter(
-            Q(assunto=assunto_obj) | Q(assunto__nome__iexact=assunto_obj.nome)
+            assunto=assunto_obj,
+            assunto__in=assuntos_acessiveis,
         ).exclude(id__in=ids_ja_na_prova)
         for cand in candidatas:
             if faltam <= 0:
@@ -665,7 +667,10 @@ def preencher_questoes_do_banco(prova) -> dict:
     faltam_dt = sec_dt.get("faltam", 0)
     if faltam_dt > 0:
         assuntos_ids = estrutura["assuntos_ids"]
-        candidatas = Pergunta.objects.filter(assunto_id__in=assuntos_ids).exclude(id__in=ids_ja_na_prova)
+        candidatas = Pergunta.objects.filter(
+            assunto_id__in=assuntos_ids,
+            assunto__in=assuntos_acessiveis,
+        ).exclude(id__in=ids_ja_na_prova)
         for cand in candidatas:
             if faltam_dt <= 0:
                 break
@@ -679,13 +684,14 @@ def preencher_questoes_do_banco(prova) -> dict:
                 faltam_dt -= 1
                 adicionadas += 1
 
-    # 3. Parte I e II — Conhecimentos Gerais
+    # 3. Parte I e II — Conhecimentos Gerais (restrito aos assuntos vinculados)
     for cod_cg, espera_obj in [("cg_objetivas", True), ("cg_dissertativa", False)]:
         sec_cg = estrutura["secoes"].get(cod_cg, {})
         faltam_cg = sec_cg.get("faltam", 0)
         if faltam_cg > 0:
             candidatas_cg = Pergunta.objects.filter(
-                assunto__nome__icontains="geral"
+                assunto__in=assuntos_acessiveis,
+                assunto__nome__icontains="geral",
             ).exclude(id__in=ids_ja_na_prova)
             for cand in candidatas_cg:
                 if faltam_cg <= 0:

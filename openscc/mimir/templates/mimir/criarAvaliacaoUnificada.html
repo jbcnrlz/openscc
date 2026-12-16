@@ -87,6 +87,31 @@
                                 <textarea name="descricao" rows="2" class="form-control"
                                           placeholder="Instruções gerais que aparecerão na capa/cabeçalho da prova (opcional)...">{{ request.POST.descricao|default:'' }}</textarea>
                             </div>
+                            <div class="col-12">
+                                <div class="p-3 rounded-3 border border-primary border-opacity-25 bg-primary bg-opacity-10">
+                                    <div class="form-check form-switch d-flex align-items-start gap-2 m-0">
+                                        <input class="form-check-input mt-1" type="checkbox" role="switch"
+                                               name="requer_seb" id="chkRequerSEB"
+                                               {% if request.POST.requer_seb == 'on' %}checked{% endif %}
+                                               onchange="document.getElementById('boxSebKeys').classList.toggle('d-none', !this.checked)">
+                                        <label class="form-check-label" for="chkRequerSEB">
+                                            <span class="fw-bold text-dark d-block">
+                                                <i class="fas fa-shield-alt text-primary me-1"></i> Exigir Safe Exam Browser (SEB) na prova digital
+                                            </span>
+                                            <small class="text-muted">
+                                                Quando ativado, os alunos só poderão abrir e responder esta prova digitalmente usando o <strong>Safe Exam Browser</strong> (navegadores tradicionais como Chrome, Edge, Firefox e Safari serão bloqueados automaticamente).
+                                            </small>
+                                        </label>
+                                    </div>
+                                    <div id="boxSebKeys" class="mt-3 pt-2 border-top border-primary border-opacity-25 {% if request.POST.requer_seb != 'on' %}d-none{% endif %}">
+                                        <label class="form-label small fw-semibold text-dark mb-1">
+                                            <i class="fas fa-key text-primary me-1"></i> Chaves SEB Permitidas (opcional - segurança avançada)
+                                        </label>
+                                        <textarea name="seb_config_keys" rows="2" class="form-control form-control-sm font-monospace"
+                                                  placeholder="Opcional: cole aqui uma ou mais Browser Exam Keys ou Config Keys (uma por linha). Deixe em branco para aceitar qualquer cliente Safe Exam Browser ou o arquivo .seb gerado pelo Mimir.">{{ request.POST.seb_config_keys|default:'' }}</textarea>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -1,0 +1,93 @@
+{% extends "commons/admin_panel/base_admin.html" %}
+
+{% block adminTitle %}Editais PD&I{% endblock %}
+
+{% block adminContent %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h2 class="fw-bold text-dark mb-1"><i class="fas fa-file-contract text-primary me-2"></i>Gestão de Editais PD&amp;I</h2>
+        <p class="text-muted mb-0">Cadastre novos editais com leitura automática por IA e gerencie documentos e campos estruturados.</p>
+    </div>
+    <button type="button" class="btn btn-primary fw-semibold shadow-sm" data-bs-toggle="collapse" data-bs-target="#collapseNovoEdital">
+        <i class="fas fa-plus me-1"></i> Novo Edital
+    </button>
+</div>
+
+<!-- Formulário Novo Edital -->
+<div class="collapse mb-4 {% if form.errors %}show{% endif %}" id="collapseNovoEdital">
+    <div class="card border-0 shadow-sm rounded-4">
+        <div class="card-header bg-primary text-white py-3 px-4">
+            <h5 class="mb-0 fw-bold"><i class="fas fa-plus-circle me-2"></i>Cadastrar Novo Edital</h5>
+        </div>
+        <div class="card-body p-4">
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="hidden" name="acao" value="criar">
+                <div class="row g-3">
+                    {% for field in form %}
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|striptags }}</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="processar_ia" id="chkProcIA" checked>
+                            <label class="form-check-label fw-semibold" for="chkProcIA">Processar PDF automaticamente com IA ao salvar (resumo + insights)</label>
+                        </div>
+                    </div>
+                    <div class="col-12 text-end">
+                        <button type="submit" class="btn btn-primary fw-semibold px-4">
+                            <i class="fas fa-save me-1"></i> Salvar Edital
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Tabela de Editais -->
+<div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th class="ps-4">Edital / Órgão</th>
+                    <th>Prazo Final</th>
+                    <th class="text-center">Documentos</th>
+                    <th class="text-center">IA</th>
+                    <th class="text-end pe-4">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for e in editais %}
+                <tr>
+                    <td class="ps-4">
+                        <div class="fw-bold text-dark">{{ e.titulo }}</div>
+                        <span class="badge bg-info bg-opacity-10 text-info-emphasis border border-info-subtle">{{ e.orgao_fomento }}</span>
+                    </td>
+                    <td class="small">{{ e.data_limite|date:"d/m/Y H:i" }}</td>
+                    <td class="text-center"><span class="badge bg-secondary rounded-pill">{{ e.total_documentos }}</span></td>
+                    <td class="text-center">
+                        {% if e.resumo_llm %}
+                            <span class="badge bg-success">Processado</span>
+                        {% else %}
+                            <span class="badge bg-warning text-dark">Pendente</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end pe-4">
+                        <a href="{% url 'commons:admin_edital_detalhe' e.id %}" class="btn btn-sm btn-primary fw-semibold">
+                            <i class="fas fa-sliders-h me-1"></i> Gerenciar
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center py-5 text-muted">Nenhum edital cadastrado ainda.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

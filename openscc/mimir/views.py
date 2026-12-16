@@ -241,8 +241,22 @@ def generateQuestions(request):
                     'message': f"Ocorreu um erro ao gerar as perguntas: {str(e)}"
                 })
 
+            fontes_acessiveis_urls = set()
+            for f_obj in Fontes.acessiveis_para(request.user):
+                try:
+                    if f_obj.fonte:
+                        fontes_acessiveis_urls.add(f_obj.fonte.url)
+                        fontes_acessiveis_urls.add(f_obj.fonte.name)
+                except Exception:
+                    continue
+
             fontes = []
             for ft in fontesURL:
+                if ft not in fontes_acessiveis_urls and not any(ft.endswith(name) for name in fontes_acessiveis_urls if name):
+                    return JsonResponse({
+                        'status': 'erro',
+                        'message': 'Você não tem permissão para utilizar uma ou mais fontes selecionadas.'
+                    }, status=403)
                 fonte = os.path.join(settings.MEDIA_ROOT,os.path.sep.join(ft.split('/')[1:]))
                 fontes.append(fonte)
             
@@ -529,8 +543,8 @@ def deletarFonte(request, fonte_id):
     # Obtém a fonte ou retorna 404
     fonte = get_object_or_404(Fontes, id=fonte_id)
     
-    # Verifica se o usuário é o dono ou tem permissão
-    if fonte.user != request.user and not request.user.is_superuser:
+    # Verifica se o usuário é o dono da fonte
+    if not fonte.pode_editar(request.user):
         messages.error(request, 'Você não tem permissão para excluir esta fonte.')
         return redirect('mimir:visualizarFontes')
     
@@ -1859,7 +1873,10 @@ def dashboardAluno(request):
 @grupo_requerido('Aluno')
 def listarProvasDisponiveis(request):
     """Lista provas disponíveis para o aluno"""
-    
+    from .seb import construir_urls_seb, is_seb_request_basic
+
+    is_seb_browser = is_seb_request_basic(request)
+
     # Buscar aplicações de prova onde o aluno está incluído
     aplicacoes_disponiveis = AplicacaoProva.objects.filter(
         alunos=request.user,
@@ -1867,7 +1884,7 @@ def listarProvasDisponiveis(request):
         data_disponivel__lte=timezone.now(),
         data_limite__gte=timezone.now()
     ).select_related('prova__assunto').prefetch_related('prova__perguntas')
-    
+
     # Para cada aplicação, verificar se já existe um ProvaAluno
     aplicacoes_com_status = []
     for aplicacao in aplicacoes_disponiveis:
@@ -1875,17 +1892,24 @@ def listarProvasDisponiveis(request):
             aplicacao_prova=aplicacao,
             aluno=request.user
         ).first()
-        
+
+        seb_urls = None
+        if aplicacao.prova.requer_seb:
+            seb_urls = construir_urls_seb(request, aplicacao.prova, prova_aluno)
+
         aplicacoes_com_status.append({
             'aplicacao': aplicacao,
             'prova_aluno': prova_aluno,
-            'status': prova_aluno.status if prova_aluno else 'pendente'
+            'status': prova_aluno.status if prova_aluno else 'pendente',
+            'requer_seb': aplicacao.prova.requer_seb,
+            'seb_urls': seb_urls,
         })
-    
+
     context = {
         'aplicacoes_com_status': aplicacoes_com_status,
+        'is_seb_browser': is_seb_browser,
     }
-    
+
     return render(request, 'mimir/listarProvasDisponiveis.html', context)
 
 @login_required
@@ -1893,44 +1917,66 @@ def listarProvasDisponiveis(request):
 @grupo_requerido('Aluno')
 def iniciarProva(request, prova_aluno_id):
     """Inicia uma prova para o aluno"""
+    from .seb import construir_urls_seb, validate_seb_request
+
     prova_aluno = get_object_or_404(ProvaAluno, id=prova_aluno_id, aluno=request.user)
-    
+
     if prova_aluno.status not in ['pendente', 'em_andamento']:
         return render(request, 'mimir/erroProva.html', {
-            'mensagem': 'Esta prova já foi concluída.'
+            'mensagem': 'Esta prova já foi concluída.',
+            'prova_aluno': prova_aluno,
+            'aplicacao': prova_aluno.aplicacao_prova,
         })
-    
+
     # Verifica se a prova ainda está disponível através da aplicação
     aplicacao = prova_aluno.aplicacao_prova
-    
+
     if not aplicacao.esta_disponivel():
         return render(request, 'mimir/erroProva.html', {
-            'mensagem': 'O prazo para realização desta prova expirou.'
+            'mensagem': 'O prazo para realização desta prova expirou.',
+            'prova_aluno': prova_aluno,
+            'aplicacao': aplicacao,
         })
-    
+
+    # Validação obrigatória do Safe Exam Browser (SEB) ANTES de iniciar o cronômetro/status
+    seb_ok, seb_erro = validate_seb_request(request, aplicacao.prova)
+    if not seb_ok:
+        return render(
+            request,
+            'mimir/erroProva.html',
+            {
+                'mensagem': seb_erro,
+                'erro_seb': True,
+                'prova_aluno': prova_aluno,
+                'aplicacao': aplicacao,
+                'seb_urls': construir_urls_seb(request, aplicacao.prova, prova_aluno),
+            },
+            status=403,
+        )
+
     # Inicia a prova se ainda não foi iniciada
     if prova_aluno.status == 'pendente':
         prova_aluno.iniciar_prova()
-    
+
     # Carrega as perguntas da prova através da aplicação
     perguntas = aplicacao.prova.perguntas.all().prefetch_related('imagens')
-    
+
     # Carrega respostas existentes
     respostas_existentes = {
-        resposta.pergunta_id: resposta 
+        resposta.pergunta_id: resposta
         for resposta in RespostaAluno.objects.filter(
-            aluno=request.user, 
+            aluno=request.user,
             prova_aluno=prova_aluno
         )
     }
-    
+
     context = {
         'prova_aluno': prova_aluno,
         'perguntas': perguntas,
         'respostas_existentes': respostas_existentes,
         'aplicacao': aplicacao,
     }
-    
+
     return render(request, 'mimir/resolverProva.html', context)
 
 @login_required
@@ -1939,14 +1985,23 @@ def iniciarProva(request, prova_aluno_id):
 @grupo_requerido('Aluno')
 def salvarResposta(request, prova_aluno_id):
     """Salva uma resposta do aluno (AJAX) - Suporta texto e upload de arquivo"""
+    from .seb import validate_seb_request
     try:
         prova_aluno = get_object_or_404(ProvaAluno, id=prova_aluno_id, aluno=request.user)
-        
+
+        seb_ok, seb_erro = validate_seb_request(request, prova_aluno.aplicacao_prova.prova)
+        if not seb_ok:
+            return JsonResponse({
+                'status': 'error',
+                'message': seb_erro,
+                'requer_seb': True,
+            }, status=403)
+
         # ===== VALIDAÇÕES INICIAIS =====
         # Verifica se a prova ainda está em andamento
         if prova_aluno.status != 'em_andamento':
             return JsonResponse({
-                'status': 'error', 
+                'status': 'error',
                 'message': 'Prova não está em andamento'
             }, status=400)
         
@@ -2111,13 +2166,30 @@ def _processar_resposta_texto(request, prova_aluno):
 @grupo_requerido('Aluno')
 def finalizarProva(request, prova_aluno_id):
     """Finaliza a prova e calcula a nota"""
+    from .seb import construir_urls_seb, validate_seb_request
+
     prova_aluno = get_object_or_404(ProvaAluno, id=prova_aluno_id, aluno=request.user)
-    
+
+    seb_ok, seb_erro = validate_seb_request(request, prova_aluno.aplicacao_prova.prova)
+    if not seb_ok:
+        return render(
+            request,
+            'mimir/erroProva.html',
+            {
+                'mensagem': seb_erro,
+                'erro_seb': True,
+                'prova_aluno': prova_aluno,
+                'aplicacao': prova_aluno.aplicacao_prova,
+                'seb_urls': construir_urls_seb(request, prova_aluno.aplicacao_prova.prova, prova_aluno),
+            },
+            status=403,
+        )
+
     if prova_aluno.status == 'em_andamento':
         prova_aluno.finalizar_prova()
         # Calcula nota automaticamente (para questões objetivas)
         prova_aluno.calcular_nota()
-    
+
     return redirect('mimir:verResultadoProva', prova_aluno_id=prova_aluno.id)
 
 @login_required
@@ -2199,19 +2271,82 @@ def verResultadoProva(request, prova_aluno_id):
 @login_required
 def criarProvaAluno(request, aplicacao_id):
     """Cria um registro ProvaAluno para um aluno iniciar uma prova"""
+    from .seb import construir_urls_seb, validate_seb_request
+
     if not request.user.isAluno():
         return redirect('mimir:dashboardProfessor')
-    
+
     aplicacao = get_object_or_404(AplicacaoProva, id=aplicacao_id, alunos=request.user)
-    
-    # Verifica se já existe um ProvaAluno
+
+    # Verifica se já existe um ProvaAluno (sem iniciar)
     prova_aluno, created = ProvaAluno.objects.get_or_create(
         aplicacao_prova=aplicacao,
         aluno=request.user,
         defaults={'status': 'pendente'}
     )
-    
+
+    seb_ok, seb_erro = validate_seb_request(request, aplicacao.prova)
+    if not seb_ok:
+        return render(
+            request,
+            'mimir/erroProva.html',
+            {
+                'mensagem': seb_erro,
+                'erro_seb': True,
+                'prova_aluno': prova_aluno,
+                'aplicacao': aplicacao,
+                'seb_urls': construir_urls_seb(request, aplicacao.prova, prova_aluno),
+            },
+            status=403,
+        )
+
     return redirect('mimir:iniciarProva', prova_aluno_id=prova_aluno.id)
+
+
+def baixarConfigSEB(request, token):
+    """
+    Entrega o arquivo .seb (XML Plist oficial) a partir de um token assinado,
+    permitindo abertura direta via protocolo sebs:// ou download pelo aluno.
+    """
+    from .seb import gerar_arquivo_seb_xml, ler_token_seb
+
+    prova_id, prova_aluno_id = ler_token_seb(token)
+    if not prova_id:
+        return HttpResponse("Token de configuração SEB inválido ou expirado.", status=404)
+
+    prova = get_object_or_404(Prova, id=prova_id)
+    if prova_aluno_id:
+        start_path = reverse('mimir:iniciarProva', kwargs={'prova_aluno_id': prova_aluno_id})
+    else:
+        start_path = reverse('mimir:listarProvasDisponiveis')
+
+    start_url = request.build_absolute_uri(start_path)
+    xml_bytes = gerar_arquivo_seb_xml(start_url, prova)
+
+    disposition = 'attachment' if request.GET.get('download') == '1' else 'inline'
+    filename = f"prova_{prova.id}_seb.seb"
+    response = HttpResponse(xml_bytes, content_type='application/seb')
+    response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+@login_required(login_url='/login')
+@acesso_mimir_requerido
+@grupo_requerido('Professor')
+def baixarConfigSEBProva(request, prova_id):
+    """Permite ao professor baixar o arquivo .seb pronto para distribuir aos alunos / laboratórios."""
+    from .seb import gerar_arquivo_seb_xml
+
+    prova = get_object_or_404(Prova, id=prova_id)
+    start_url = request.build_absolute_uri(reverse('mimir:listarProvasDisponiveis'))
+    xml_bytes = gerar_arquivo_seb_xml(start_url, prova)
+
+    filename = f"prova_{prova.id}_seb.seb"
+    response = HttpResponse(xml_bytes, content_type='application/seb')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['Cache-Control'] = 'no-store'
+    return response
 
 @login_required
 @acesso_mimir_requerido
@@ -2305,9 +2440,9 @@ def criarAplicacaoProva(request, prova_id):
             
             alunos_para_vincular = set()
             
-            # Se foi selecionado um assunto, buscar todos os alunos vinculados
+            # Se foi selecionado um assunto, buscar todos os alunos vinculados (somente assuntos vinculados ao professor)
             if assunto_id:
-                assunto = get_object_or_404(Assunto, id=assunto_id, user=request.user)
+                assunto = get_object_or_404(Assunto.para_usuario(request.user), id=assunto_id)
                 vinculos = assunto.alunos_vinculados.filter(ativo=True)
                 
                 # Aplicar filtros de período se fornecidos
@@ -2369,6 +2504,9 @@ def detalhesAplicacaoProva(request, aplicacao_id):
     else:
         media_geral = None
     
+    from .seb import construir_urls_seb
+    seb_urls = construir_urls_seb(request, aplicacao.prova) if aplicacao.prova.requer_seb else None
+
     context = {
         'aplicacao': aplicacao,
         'provas_alunos': provas_alunos,
@@ -2376,6 +2514,7 @@ def detalhesAplicacaoProva(request, aplicacao_id):
         'total_alunos': provas_alunos.count(),
         'alunos_concluidos': provas_alunos.filter(status='concluida').count(),
         'alunos_corrigidos': provas_alunos.filter(status='corrigida').count(),
+        'seb_urls': seb_urls,
     }
     
     return render(request, 'mimir/detalhesAplicacaoProva.html', context)
@@ -4454,7 +4593,7 @@ def criarAvaliacaoUnificada(request):
     Cria tanto uma Avaliação Unificada de Módulo (is_unificada=True) quanto uma
     Prova Simples / Regular de Disciplina (is_unificada=False) usando o mesmo fluxo visual.
     """
-    assuntos_professor = Assunto.objects.all().select_related('user').order_by('nome')
+    assuntos_professor = Assunto.para_usuario(request.user).select_related('user').order_by('nome')
     modo_inicial = (request.GET.get('modo') or request.POST.get('tipo_avaliacao') or 'unificada').strip().lower()
     is_modo_simples = (modo_inicial == 'simples')
 
@@ -4467,11 +4606,14 @@ def criarAvaliacaoUnificada(request):
         assuntos_ids_raw = request.POST.getlist('assuntos_ids')
         novos_assuntos_raw = (request.POST.get('novos_assuntos') or '').strip()
 
-        # Se o professor informou novas matérias separadas por vírgula/linha, cria na hora
+        # Restringe a seleção apenas aos assuntos nos quais o usuário está vinculado
+        ids_permitidos = set(Assunto.para_usuario(request.user).values_list('id', flat=True))
         assuntos_ids = []
         for aid in assuntos_ids_raw:
             try:
-                assuntos_ids.append(int(aid))
+                aid_int = int(aid)
+                if aid_int in ids_permitidos and aid_int not in assuntos_ids:
+                    assuntos_ids.append(aid_int)
             except (ValueError, TypeError):
                 pass
 
@@ -4520,9 +4662,9 @@ def criarAvaliacaoUnificada(request):
                     'sensacao_aluno': _int_quota('sensacao_aluno', 0),
                 }
 
-            assunto_principal = Assunto.objects.filter(id=assuntos_ids[0]).first()
+            assunto_principal = Assunto.para_usuario(request.user).filter(id=assuntos_ids[0]).first()
             if not assunto_principal:
-                assunto_principal = Assunto.objects.filter(user=request.user).first()
+                assunto_principal = Assunto.para_usuario(request.user).first()
 
             if not modulo_nome:
                 modulo_nome = 'Módulo Integrado' if is_unificada_nova else (assunto_principal.nome if assunto_principal else 'Avaliação Regular')
@@ -4547,11 +4689,16 @@ def criarAvaliacaoUnificada(request):
                 'question_map': {},
             }
 
+            requer_seb = request.POST.get('requer_seb') == 'on'
+            seb_config_keys = (request.POST.get('seb_config_keys') or '').strip()
+
             prova = Prova.objects.create(
                 titulo=titulo,
                 descricao=empacotar_meta_unificada(descricao_humana, meta),
                 user=request.user,
                 assunto=assunto_principal,
+                requer_seb=requer_seb,
+                seb_config_keys=seb_config_keys,
             )
 
             incluir_sensacao = request.POST.get('incluir_sensacao_padrao') == 'on'
@@ -4567,7 +4714,7 @@ def criarAvaliacaoUnificada(request):
                     msg_partes.append(f"{qtd_sens} questão(ões) de sensação do aluno incluída(s).")
 
             if preencher_banco:
-                res_banco = preencher_questoes_do_banco(prova)
+                res_banco = preencher_questoes_do_banco(prova, user=request.user)
                 if res_banco.get('total', 0) > 0:
                     msg_partes.append(f"{res_banco['total']} questão(ões) aproveitada(s) do banco de questões.")
 
@@ -4619,7 +4766,22 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
     if request.method == 'POST':
         acao = request.POST.get('acao', '')
 
-        if acao == 'alternar_tipo_prova':
+        if acao == 'alternar_seb':
+            prova.requer_seb = not prova.requer_seb
+            prova.save(update_fields=['requer_seb'])
+            if prova.requer_seb:
+                messages.success(
+                    request,
+                    f"Safe Exam Browser (SEB) ATIVADO para '{prova.titulo}'. A prova digital só poderá ser aberta pelo SEB."
+                )
+            else:
+                messages.info(
+                    request,
+                    f"Safe Exam Browser (SEB) desativado para '{prova.titulo}'. A prova poderá ser aberta em navegadores comuns."
+                )
+            return redirect('mimir:gerenciarAvaliacaoUnificada', prova_id=prova.id)
+
+        elif acao == 'alternar_tipo_prova':
             novo_status_unif = not bool(meta.get('is_unificada', False))
             meta['is_unificada'] = novo_status_unif
             meta['confirmada_unificada'] = novo_status_unif
@@ -4654,15 +4816,21 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
                 meta['is_unificada'] = (tipo_form == 'unificada')
                 meta['confirmada_unificada'] = (tipo_form == 'unificada')
 
+            ids_permitidos = set(Assunto.para_usuario(request.user).values_list('id', flat=True))
             assuntos_ids = []
             for aid in assuntos_ids_raw:
                 try:
-                    assuntos_ids.append(int(aid))
+                    aid_int = int(aid)
+                    if aid_int in ids_permitidos and aid_int not in assuntos_ids:
+                        assuntos_ids.append(aid_int)
                 except (ValueError, TypeError):
                     pass
 
             if not assuntos_ids:
-                assuntos_ids = meta.get('assuntos_ids') or [prova.assunto_id]
+                assuntos_ids = [
+                    aid for aid in (meta.get('assuntos_ids') or [prova.assunto_id])
+                    if aid in ids_permitidos
+                ] or [prova.assunto_id]
 
             base_q_cfg = DEFAULT_QUOTAS if meta.get('is_unificada') else DEFAULT_QUOTAS_SIMPLES
 
@@ -4685,12 +4853,14 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
             meta['quotas'] = quotas
             prova.titulo = novo_titulo
             if assuntos_ids:
-                assunto_p = Assunto.objects.filter(id=assuntos_ids[0]).first()
+                assunto_p = Assunto.para_usuario(request.user).filter(id=assuntos_ids[0]).first()
                 if assunto_p:
                     prova.assunto = assunto_p
+            prova.requer_seb = request.POST.get('requer_seb') == 'on'
+            prova.seb_config_keys = (request.POST.get('seb_config_keys') or '').strip()
             prova.descricao = empacotar_meta_unificada(nova_desc, meta)
             prova.save()
-            messages.success(request, 'Configurações de assuntos e limites de questões atualizadas!')
+            messages.success(request, 'Configurações de assuntos, segurança SEB e limites de questões atualizadas!')
             return redirect('mimir:gerenciarAvaliacaoUnificada', prova_id=prova.id)
 
         elif acao == 'criar_assunto_rapido':
@@ -4727,7 +4897,12 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
                 except (ValueError, TypeError):
                     pass
 
-            perguntas_encontradas = list(Pergunta.objects.filter(id__in=ids_limpos).select_related('assunto'))
+            perguntas_encontradas = list(
+                Pergunta.objects.filter(
+                    id__in=ids_limpos,
+                    assunto__in=Assunto.para_usuario(request.user),
+                ).select_related('assunto')
+            )
             if not perguntas_encontradas:
                 if is_ajax:
                     return JsonResponse({'sucesso': False, 'erro': 'Nenhuma questão válida selecionada.'}, status=400)
@@ -4819,9 +4994,16 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
                 elif secao_destino == 'sensacao_aluno':
                     assunto_obj = garantir_assunto_auxiliar(request.user, 'Sensação e Autoavaliação do Aluno')
                 elif assunto_destino_id:
-                    assunto_obj = Assunto.objects.filter(id=assunto_destino_id).first() or prova.assunto
+                    assunto_obj = Assunto.para_usuario(request.user).filter(id=assunto_destino_id).first() or prova.assunto
                 else:
                     assunto_obj = prova.assunto
+
+                if not assunto_obj.pode_editar(request.user):
+                    messages.error(
+                        request,
+                        f"Acesso somente leitura: apenas o coordenador do assunto '{assunto_obj.nome}' pode criar novas questões nele."
+                    )
+                    return redirect('mimir:gerenciarAvaliacaoUnificada', prova_id=prova.id)
 
                 nova_p = Pergunta.objects.create(
                     assunto=assunto_obj,
@@ -4857,7 +5039,7 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
             return redirect('mimir:gerenciarAvaliacaoUnificada', prova_id=prova.id)
 
         elif acao == 'preencher_banco':
-            res = preencher_questoes_do_banco(prova)
+            res = preencher_questoes_do_banco(prova, user=request.user)
             if res.get('total', 0) > 0:
                 messages.success(request, f"{res['total']} questão(ões) do banco adicionada(s) automaticamente respeitando os limites!")
             else:
@@ -4882,12 +5064,12 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
             return redirect('mimir:gerenciarAvaliacaoUnificada', prova_id=prova.id)
 
     estrutura = construir_estrutura_unificada(prova)
-    assuntos_professor = Assunto.objects.all().select_related('user').order_by('nome')
+    assuntos_professor = Assunto.para_usuario(request.user).select_related('user').order_by('nome')
 
-    # Questões disponíveis em todo o banco de questões (sem filtro restritivo de usuário)
+    # Questões disponíveis apenas nos assuntos vinculados ao usuário atual
     perguntas_na_prova_ids = list(prova.perguntas.values_list('id', flat=True))
     qs_disponiveis_banco = (
-        Pergunta.objects.all()
+        Pergunta.objects.filter(assunto__in=assuntos_professor)
         .exclude(id__in=perguntas_na_prova_ids)
         .select_related('assunto', 'assunto__user', 'tipoDePergunta')
         .order_by('-id')
@@ -4903,6 +5085,9 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
         .order_by('-data_conclusao', '-id')
     )
 
+    from .seb import construir_urls_seb
+    seb_urls = construir_urls_seb(request, prova) if prova.requer_seb else None
+
     context = {
         'prova': prova,
         'estrutura': estrutura,
@@ -4911,6 +5096,7 @@ def gerenciarAvaliacaoUnificada(request, prova_id):
         'total_disponiveis_banco': total_disponiveis_banco,
         'tipos_pergunta_banco': tipos_pergunta_banco,
         'provas_alunos': provas_alunos,
+        'seb_urls': seb_urls,
     }
     return render(request, 'mimir/gerenciarAvaliacaoUnificada.html', context)
 
@@ -4926,14 +5112,20 @@ def buscarPerguntasBancoUnificadaAjax(request, prova_id):
     from .avaliacao_unificada import _extrair_letra_gabarito
 
     prova = get_object_or_404(Prova, id=prova_id)
+    if prova.user_id != request.user.id and not prova.assunto.usuario_tem_acesso(request.user):
+        return JsonResponse({'sucesso': False, 'erro': 'Sem permissão para acessar esta prova.'}, status=403)
+
     _, meta = extrair_meta_unificada(prova.descricao)
+    assuntos_acessiveis_user = Assunto.para_usuario(request.user)
     assuntos_modulo_ids = list((meta or {}).get('assuntos_ids') or ([prova.assunto_id] if prova.assunto_id else []))
-    nomes_modulo = list(Assunto.objects.filter(id__in=assuntos_modulo_ids).values_list('nome', flat=True))
+    assuntos_modulo_permitidos_ids = list(
+        assuntos_acessiveis_user.filter(id__in=assuntos_modulo_ids).values_list('id', flat=True)
+    )
 
     perguntas_na_prova_ids = list(prova.perguntas.values_list('id', flat=True))
 
     qs_base = (
-        Pergunta.objects.all()
+        Pergunta.objects.filter(assunto__in=assuntos_acessiveis_user)
         .exclude(id__in=perguntas_na_prova_ids)
         .select_related('assunto', 'assunto__user', 'tipoDePergunta')
         .prefetch_related('imagens')
@@ -4948,30 +5140,18 @@ def buscarPerguntasBancoUnificadaAjax(request, prova_id):
     escopo = (request.GET.get('escopo') or 'todas').strip().lower()
     ordenacao = (request.GET.get('ordenacao') or 'recentes').strip().lower()
 
-    # Filtro de escopo (no modo 'minhas', traz todas as questões de todos os assuntos vinculados ao professor)
-    if escopo == 'minhas':
-        qs = qs.filter(assunto__in=Assunto.para_usuario(request.user))
-    elif escopo == 'modulo' and assuntos_modulo_ids:
-        q_mod = Q(assunto_id__in=assuntos_modulo_ids)
-        for nm in nomes_modulo:
-            if nm:
-                q_mod |= Q(assunto__nome__iexact=nm)
-        qs = qs.filter(q_mod)
+    # Filtro de escopo (sempre restrito aos assuntos vinculados ao usuário)
+    if escopo in ('minhas', 'coordenados'):
+        qs = qs.filter(assunto__in=Assunto.coordenados_por(request.user))
+    elif escopo == 'modulo' and assuntos_modulo_permitidos_ids:
+        qs = qs.filter(assunto_id__in=assuntos_modulo_permitidos_ids)
 
-    # Filtro de assunto específico (inclui também assuntos homônimos de outros professores)
-    if assunto_id == 'modulo' and assuntos_modulo_ids:
-        q_mod = Q(assunto_id__in=assuntos_modulo_ids)
-        for nm in nomes_modulo:
-            if nm:
-                q_mod |= Q(assunto__nome__iexact=nm)
-        qs = qs.filter(q_mod)
+    # Filtro de assunto específico (estritamente dentro dos assuntos vinculados ao usuário)
+    if assunto_id == 'modulo' and assuntos_modulo_permitidos_ids:
+        qs = qs.filter(assunto_id__in=assuntos_modulo_permitidos_ids)
     elif assunto_id.isdigit():
         aid_int = int(assunto_id)
-        assunto_sel = Assunto.objects.filter(id=aid_int).first()
-        if assunto_sel and assunto_sel.nome:
-            qs = qs.filter(Q(assunto_id=aid_int) | Q(assunto__nome__iexact=assunto_sel.nome))
-        else:
-            qs = qs.filter(assunto_id=aid_int)
+        qs = qs.filter(assunto_id=aid_int)
 
     # Filtro de Tipo de Pergunta específico
     if tipo_id.isdigit():
@@ -5054,7 +5234,7 @@ def buscarPerguntasBancoUnificadaAjax(request, prova_id):
             'resumo_texto': resumo_limpo,
             'html_completo': str(p.texto_com_imagens_e_syntax_highlight),
             'html_gabarito': str(p.gabarito_com_syntax_highlight),
-            'no_modulo': (p.assunto_id in assuntos_modulo_ids) or ((p.assunto.nome if p.assunto_id else '') in nomes_modulo),
+            'no_modulo': p.assunto_id in assuntos_modulo_permitidos_ids,
         })
 
     return JsonResponse({

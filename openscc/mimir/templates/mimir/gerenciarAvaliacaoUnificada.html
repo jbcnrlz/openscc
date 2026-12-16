@@ -30,6 +30,27 @@
                         </span>
                         {% endif %}
 
+                        {% if prova.requer_seb %}
+                        <span class="badge bg-danger px-3 py-1" title="Abertura digital permitida apenas via Safe Exam Browser">
+                            <i class="fas fa-shield-alt me-1"></i> Safe Exam Browser (SEB)
+                        </span>
+                        {% endif %}
+
+                        <!-- Botão rápido para alternar Safe Exam Browser -->
+                        <form method="post" class="d-inline ms-1">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="alternar_seb">
+                            {% if prova.requer_seb %}
+                            <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2 small" title="Desativar exigência do Safe Exam Browser">
+                                <i class="fas fa-unlock me-1"></i> Desativar SEB
+                            </button>
+                            {% else %}
+                            <button type="submit" class="btn btn-xs btn-outline-success py-0 px-2 small" title="Exigir Safe Exam Browser para prova digital">
+                                <i class="fas fa-shield-alt me-1"></i> Exigir SEB
+                            </button>
+                            {% endif %}
+                        </form>
+
                         <!-- Botão rápido para alternar entre Prova Simples (Não Unificada) e Avaliação Unificada -->
                         <form method="post" class="d-inline ms-1">
                             {% csrf_token %}
@@ -53,6 +74,11 @@
 
                 <!-- Botões de Impressão e Correção por Foto -->
                 <div class="d-flex flex-wrap gap-2">
+                    {% if prova.requer_seb %}
+                    <a href="{% url 'mimir:baixarConfigSEBProva' prova.id %}" class="btn btn-danger fw-bold shadow-sm" title="Baixar arquivo de configuração .seb pronto para os alunos">
+                        <i class="fas fa-shield-alt me-1"></i> Baixar .seb
+                    </a>
+                    {% endif %}
                     <a href="{% url 'mimir:corrigirAvaliacaoUnificadaFoto' prova.id %}" class="btn btn-success fw-bold shadow-sm">
                         <i class="fas fa-camera me-1"></i> Corrigir por Foto / OMR
                     </a>
@@ -234,6 +260,26 @@
                                 <div class="col-md-3 col-12">
                                     <label class="form-label small text-muted mb-1">Sensação do Aluno</label>
                                     <input type="number" name="sensacao_aluno" min="0" max="10" class="form-control" value="{{ estrutura.quotas.sensacao_aluno }}">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 mt-3">
+                            <div class="p-3 rounded-3 border border-primary border-opacity-25 bg-primary bg-opacity-10">
+                                <div class="form-check form-switch m-0">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           name="requer_seb" id="chkRequerSEBConfig"
+                                           {% if prova.requer_seb %}checked{% endif %}
+                                           onchange="document.getElementById('boxSebKeysConfig').classList.toggle('d-none', !this.checked)">
+                                    <label class="form-check-label fw-bold text-dark" for="chkRequerSEBConfig">
+                                        <i class="fas fa-shield-alt text-primary me-1"></i> Exigir Safe Exam Browser (SEB) na prova digital
+                                    </label>
+                                    <div class="small text-muted">Bloqueia navegadores comuns (Chrome, Firefox, Edge, Safari) quando o aluno tentar abrir ou responder esta prova online.</div>
+                                </div>
+                                <div id="boxSebKeysConfig" class="mt-2 pt-2 border-top border-primary border-opacity-25 {% if not prova.requer_seb %}d-none{% endif %}">
+                                    <label class="form-label small fw-semibold mb-1">Chaves SEB Permitidas (opcional, uma por linha):</label>
+                                    <textarea name="seb_config_keys" rows="2" class="form-control form-control-sm font-monospace"
+                                              placeholder="Browser Exam Key / Config Key (opcional)">{{ prova.seb_config_keys }}</textarea>
                                 </div>
                             </div>
                         </div>
@@ -1007,7 +1053,7 @@ async function carregarQuestoesBancoAjax(page = 1) {
                     <h6 class="fw-bold text-secondary mb-1">Nenhuma questão encontrada com estes filtros</h6>
                     <p class="small text-muted mb-3">Tente ampliar o filtro de Assunto para "Todos os Assuntos do Sistema" ou limpar a busca.</p>
                     <button type="button" class="btn btn-sm btn-outline-primary" onclick="limparFiltrosExploradorBanco()">
-                        <i class="fas fa-sync-alt me-1"></i> Mostrar Todas as Questões do Sistema
+                        <i class="fas fa-sync-alt me-1"></i> Mostrar Todas as Questões Vinculadas
                     </button>
                 </div>
             `;
@@ -1332,14 +1378,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     <div class="col-md-3">
                         <label class="form-label small fw-semibold mb-1">Filtrar por Assunto / Disciplina</label>
                         <select id="exp_filtro_assunto" class="form-select form-select-sm" onchange="carregarQuestoesBancoAjax(1)">
-                            <option value="">Todos os Assuntos do Sistema</option>
+                            <option value="">Todos os Meus Assuntos Vinculados</option>
                             <option value="modulo">★ Apenas Matérias deste Módulo</option>
                             <optgroup label="Matérias vinculadas a este Módulo">
                                 {% for a in estrutura.assuntos %}
                                 <option value="{{ a.id }}">{{ a.nome }}</option>
                                 {% endfor %}
                             </optgroup>
-                            <optgroup label="Todos os Assuntos Cadastrados">
+                            <optgroup label="Meus Assuntos Vinculados">
                                 {% for a in assuntos_professor %}
                                 <option value="{{ a.id }}">{{ a.nome }}{% if a.user %} ({{ a.user.username }}){% endif %}</option>
                                 {% endfor %}
@@ -1359,9 +1405,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     <div class="col-md-2">
                         <label class="form-label small fw-semibold mb-1">Escopo do Banco</label>
                         <select id="exp_filtro_escopo" class="form-select form-select-sm" onchange="carregarQuestoesBancoAjax(1)">
-                            <option value="todas">Todo o Sistema</option>
+                            <option value="todas">Assuntos Vinculados</option>
                             <option value="modulo">Matérias do Módulo</option>
-                            <option value="minhas">Apenas Minhas</option>
+                            <option value="minhas">Apenas Coordenados por Mim</option>
                         </select>
                     </div>
 

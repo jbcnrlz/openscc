@@ -30,9 +30,10 @@ User.add_to_class('isAluno', isAluno)
 
 def isMembroAutorizado(self):
     """
-    Verifica se o usuário pertence a um dos grupos autorizados
+    Verifica dinamicamente se o usuário tem acesso ao app Mimir via AppAccessConfig.
     """
-    return self.groups.filter(name__in=["Professor", "Aluno"]).exists()
+    from commons.access import user_can_access_app
+    return user_can_access_app(self, "mimir")
 
 User.add_to_class('isMembroAutorizado', isMembroAutorizado)
 
@@ -96,10 +97,10 @@ class Assunto(models.Model):
         return self.nome
 
     def is_coordenador(self, user) -> bool:
-        """Retorna True se o usuário é o coordenador (dono) do assunto ou superuser."""
+        """Retorna True se o usuário é o coordenador (dono) do assunto."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
-        return bool(getattr(user, 'is_superuser', False) or self.user_id == user.id)
+        return self.user_id == user.id
 
     def is_usuario_leitura(self, user) -> bool:
         """Retorna True se o usuário está vinculado ao assunto como usuário (acesso somente leitura)."""
@@ -107,18 +108,22 @@ class Assunto(models.Model):
             return False
         if self.is_coordenador(user):
             return False
-        return self.usuarios.filter(id=user.id).exists()
+        return self.usuarios.filter(id=user.id).exists() or self.alunos_vinculados.filter(
+            aluno=user, ativo=True
+        ).exists()
 
     def usuario_tem_acesso(self, user) -> bool:
-        """Retorna True se o usuário é coordenador ou está vinculado ao assunto."""
+        """Retorna True somente se o usuário é coordenador ou está vinculado ao assunto."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
         if self.is_coordenador(user):
             return True
-        return self.usuarios.filter(id=user.id).exists()
+        return self.usuarios.filter(id=user.id).exists() or self.alunos_vinculados.filter(
+            aluno=user, ativo=True
+        ).exists()
 
     def pode_editar(self, user) -> bool:
-        """Somente o coordenador do assunto (ou superuser) pode alterar o assunto e seus conteúdos."""
+        """Somente o coordenador do assunto pode alterar o assunto e seus conteúdos no Mimir."""
         return self.is_coordenador(user)
 
     def get_professores_vinculados(self):
@@ -127,21 +132,24 @@ class Assunto(models.Model):
 
     @classmethod
     def para_usuario(cls, user):
-        """Retorna todos os assuntos acessíveis ao usuário (como coordenador ou usuário vinculado)."""
+        """
+        Retorna exclusivamente os assuntos nos quais o usuário está vinculado
+        (como coordenador, professor/usuário vinculado em leitura ou aluno vinculado ativo).
+        """
         from django.db.models import Q
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
-        if getattr(user, 'is_superuser', False):
-            return cls.objects.all()
-        return cls.objects.filter(Q(user=user) | Q(usuarios=user)).distinct()
+        return cls.objects.filter(
+            Q(user=user)
+            | Q(usuarios=user)
+            | Q(alunos_vinculados__aluno=user, alunos_vinculados__ativo=True)
+        ).distinct()
 
     @classmethod
     def coordenados_por(cls, user):
         """Retorna apenas os assuntos nos quais o usuário é o coordenador (permissão de edição)."""
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
-        if getattr(user, 'is_superuser', False):
-            return cls.objects.all()
         return cls.objects.filter(user=user)
     
     def get_alunos_vinculados(self, ano=None, semestre=None):
@@ -421,25 +429,19 @@ class Fontes(models.Model):
     def pode_visualizar(self, user) -> bool:
         if not user or not getattr(user, 'is_authenticated', False):
             return False
-        if getattr(user, 'is_superuser', False):
-            return True
         return self.user_id == user.id or self.visibilidade == 'publica'
 
     def pode_editar(self, user) -> bool:
         if not user or not getattr(user, 'is_authenticated', False):
             return False
-        if getattr(user, 'is_superuser', False):
-            return True
         return self.user_id == user.id
 
     @classmethod
     def acessiveis_para(cls, user):
-        """Retorna todas as fontes que o usuário pode acessar (suas próprias + públicas de outros usuários)."""
+        """Retorna exclusivamente as fontes enviadas pelo próprio usuário ou marcadas como públicas."""
         from django.db.models import Q
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
-        if getattr(user, 'is_superuser', False):
-            return cls.objects.all()
         return cls.objects.filter(Q(user=user) | Q(visibilidade='publica')).distinct()
 
 class Pergunta(models.Model):
@@ -859,6 +861,20 @@ class Prova(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     assunto = models.ForeignKey(Assunto, on_delete=models.CASCADE)
     perguntas = models.ManyToManyField(Pergunta)
+    requer_seb = models.BooleanField(
+        default=False,
+        verbose_name="Exigir Safe Exam Browser (SEB)",
+        help_text="Quando ativado, esta prova só poderá ser aberta e respondida digitalmente através do Safe Exam Browser.",
+    )
+    seb_config_keys = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="Chaves SEB Permitidas (opcional)",
+        help_text=(
+            "Opcional: informe uma ou mais Browser Exam Keys / Config Keys (uma por linha) "
+            "para validação criptográfica estrita via X-SafeExamBrowser-RequestHash / X-SafeExamBrowser-ConfigKeyHash."
+        ),
+    )
 
     def __str__(self):
         return self.titulo

@@ -138,7 +138,7 @@
                                 </td>
                                 <td class="text-secondary small fw-semibold">
                                     <div>{{ item.assunto.nome }}</div>
-                                    {% if item.assunto_id in assuntos_coordenados_ids or request.user.is_superuser %}
+                                    {% if item.assunto_id in assuntos_coordenados_ids %}
                                     <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle" style="font-size: 0.68rem;">
                                         <i class="fas fa-crown me-1"></i>Coordenador
                                     </span>
@@ -152,7 +152,7 @@
                                     <a href="{% url 'mimir:visualizarPergunta' item.id %}" class="btn btn-outline-primary btn-sm me-1" title="Visualizar">
                                         <i class="fas fa-eye"></i>
                                     </a>
-                                    {% if item.assunto_id in assuntos_coordenados_ids or request.user.is_superuser %}
+                                    {% if item.assunto_id in assuntos_coordenados_ids %}
                                     <a href="{% url 'mimir:editarPergunta' item.id %}" class="btn btn-outline-secondary btn-sm me-1" title="Editar">
                                         <i class="fas fa-edit"></i>
                                     </a>

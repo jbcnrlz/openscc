@@ -286,9 +286,13 @@ def removerInscricao(request, idAtv):
         messages.error(request, "Atividade não encontrada.")
         return redirect('submission:confList')
 
+@login_required(login_url='/login/')
 def profile(request):
+    if not request.user.is_authenticated:
+        return redirect('submission:login')
+
     # Buscar atividades do usuário com relacionamentos otimizados
-    atvs = Atividade.objects.filter(participantes__id=request.user.id)\
+    atvs = Atividade.objects.filter(participantes=request.user)\
                           .order_by('data', 'nome')\
                           .select_related('conferencia')\
                           .prefetch_related('participantes')
@@ -559,9 +563,13 @@ def submissionForm(request, slug):
     
     return render(request, "submissao/subform.html", context)
 
+@login_required(login_url='/login/')
 def artigos(request):
+    if not request.user.is_authenticated:
+        return redirect('submission:login')
+
     # Buscar artigos do usuário atual com relacionamentos otimizados
-    atvs = Artigo.objects.filter(user__id=request.user.id)\
+    atvs = Artigo.objects.filter(user=request.user)\
                         .order_by('-dataEnvio')\
                         .select_related('conferenciaAtual')\
                         .prefetch_related('autores')
@@ -869,6 +877,7 @@ def gerenciarLayoutsCertificado(request, conferencia_id):
     
     return render(request, 'submissao/gerenciarLayouts.html', context)
 
+@login_required(login_url='/login/')
 def gerarPdfCertificado(request, codigo):
     """Gera PDF do certificado"""
     certificado = get_object_or_404(Certificado, codigo_validacao=codigo)

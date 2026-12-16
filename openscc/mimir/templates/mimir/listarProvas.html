@@ -52,6 +52,9 @@
                                         {% else %}
                                         <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle">Prova Regular</span>
                                         {% endif %}
+                                        {% if prova.requer_seb %}
+                                        <span class="badge bg-danger" title="Exige Safe Exam Browser na aplicação digital"><i class="fas fa-shield-alt me-1"></i>SEB</span>
+                                        {% endif %}
                                     </div>
                                     <small class="text-muted d-block text-truncate-2" title="{{ prova.descricao_limpa }}">
                                         {{ prova.descricao_limpa|default:"<em>Nenhuma descrição fornecida</em>"|safe }}
@@ -94,6 +97,11 @@
                                     <a href="{% url 'mimir:dashboardCoordenacaoUnificada' prova.id %}" class="btn btn-dark btn-sm me-1" title="Dashboard da Coordenação de Curso (Diagnóstico e Melhorias)">
                                         <i class="fas fa-sitemap"></i>
                                     </a>
+                                    {% if prova.requer_seb %}
+                                    <a href="{% url 'mimir:baixarConfigSEBProva' prova.id %}" class="btn btn-outline-danger btn-sm me-1" title="Baixar Arquivo de Configuração (.seb) para Safe Exam Browser">
+                                        <i class="fas fa-shield-alt"></i>
+                                    </a>
+                                    {% endif %}
                                     <a href="{% url 'mimir:criarAplicacaoProva' prova.id %}" class="btn btn-outline-info btn-sm" title="Aplicar Prova Online a uma Turma">
                                         <i class="fas fa-paper-plane"></i>
                                     </a>

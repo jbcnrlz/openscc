@@ -94,16 +94,29 @@ class GerarProblemaView(LoginRequiredMixin, View):
         })
     
     def post(self, request):
-        form = GerarProblemaForm(request.user, request.POST)
-        
-        # NOVO: Captura direta do campo que adicionamos no HTML (pois não estava no form original de geração)
-        titulo_apresentacao = request.POST.get('titulo_apresentacao')
-        if not titulo_apresentacao or titulo_apresentacao.strip() == "":
-            titulo_apresentacao = None
-            
-        # NOVO: Opcionalmente, você também pode ter colocado o "titulo" real solto no HTML
-        # Se for o caso, pegue ele aqui também. Se ele estiver atrelado ao GerarProblemaForm, ignore esta linha.
-        titulo_real = request.POST.get('titulo') 
+        post_data = request.POST.copy()
+
+        # Permite criação rápida inline de Assunto e Tema (igual à tela de geração de perguntas)
+        novo_assunto_nome = (post_data.get('novo_assunto_nome') or '').strip()
+        if novo_assunto_nome:
+            novo_assunto_obj, _ = Assunto.objects.get_or_create(
+                user=request.user,
+                nome=novo_assunto_nome,
+            )
+            post_data['assunto'] = str(novo_assunto_obj.id)
+
+        novo_tema_nome = (post_data.get('novo_tema_nome') or '').strip()
+        if novo_tema_nome:
+            novo_tema_obj, _ = Tema.objects.get_or_create(
+                usuario=request.user,
+                nome=novo_tema_nome,
+            )
+            post_data['tema'] = str(novo_tema_obj.id)
+
+        form = GerarProblemaForm(request.user, post_data)
+
+        titulo_apresentacao = (post_data.get('titulo_apresentacao') or '').strip() or None
+        titulo_real = (post_data.get('titulo') or '').strip() 
         
         if form.is_valid():
             try:
@@ -129,36 +142,40 @@ class GerarProblemaView(LoginRequiredMixin, View):
                         print(f"Erro ao extrair layout do assunto: {e}")
                         layout_instrucoes = ""
             
-                # Criar problema base
+                # Criar problema base somente após extrair e gerar as partes com sucesso (evita órfãos)
+                if not assunto.pode_editar(request.user):
+                    messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode gerar novos problemas neste assunto.')
+                    templates = TemplateContexto.objects.filter(usuario=request.user)
+                    return render(request, self.template_name, {'form': form, 'templates_contexto': templates})
+
+                completoTudo = ""
+                for fp in fontes_selecionadas:
+                    conteudo_extraido = extrair_texto_pdf(fp.fonte.path)
+                    texto_completo = "\n".join(conteudo_extraido)
+                    completoTudo += f"FONTE - {fp.nome}\n" + texto_completo + "\n\n"
+
+                # Gerar partes sequencialmente
+                partes_geradas = self.gerar_partes_sequenciais(
+                    tema.nome,
+                    assunto.nome,
+                    [obj.descricao for obj in objetivos],
+                    num_partes,
+                    contexto_inicial,
+                    completoTudo,
+                    layout_instrucoes,
+                    user=request.user
+                )
+
                 problema = Problema.objects.create(
                     titulo=titulo_real, # Usa o título definido
                     titulo_apresentacao=titulo_apresentacao, # NOVO: Salva o título Anti-Spoiler
                     assunto=assunto,
                     tema=tema,
-                    dataAplicacao=form.cleaned_data.get('data_aplicacao'), # Adicionado .get() para evitar KeyError caso o campo não exista
+                    dataAplicacao=form.cleaned_data.get('data_aplicacao'),
                 )
                 problema.objetivos.set(objetivos)
                 problema.fontes.set(fontes_selecionadas)
 
-                completoTudo = ""
-                for fp in fontes_selecionadas:
-                    # CORREÇÃO: passe apenas o caminho do arquivo
-                    conteudo_extraido = extrair_texto_pdf(fp.fonte.path)
-                    texto_completo = "\n".join(conteudo_extraido)
-                    completoTudo += f"FONTE - {fp.nome}\n" + texto_completo + "\n\n"
-                    
-                # Gerar partes sequencialmente
-                partes_geradas = self.gerar_partes_sequenciais(
-                    tema.nome, 
-                    assunto.nome, 
-                    [obj.descricao for obj in objetivos],
-                    num_partes, 
-                    contexto_inicial,
-                    completoTudo,
-                    layout_instrucoes,
-                    user=request.user 
-                )
-                
                 # Salvar partes no banco
                 for i, enunciado in enumerate(partes_geradas, 1):
                     Parte.objects.create(

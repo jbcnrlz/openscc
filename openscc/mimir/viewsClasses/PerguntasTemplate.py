@@ -65,7 +65,7 @@ class PerguntasView(LoginRequiredMixin, ListView):
         context['total_perguntas'] = self.get_queryset().count()
         context['assuntos_filtro'] = assuntos_acessiveis.order_by('nome')
         context['assuntos_coordenados_ids'] = assuntos_coordenados_ids
-        context['pode_criar_questao'] = bool(user.is_superuser or assuntos_coordenados_ids)
+        context['pode_criar_questao'] = bool(assuntos_coordenados_ids)
         context['tipos_filtro'] = TiposDePergunta.objects.all().order_by('descricao')
         context['search_atual'] = (self.request.GET.get('search') or '').strip()
         context['assunto_atual'] = (self.request.GET.get('assunto') or '').strip()

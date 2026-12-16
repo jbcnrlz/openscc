@@ -1,0 +1,391 @@
+{% extends "base_openscc.html" %}
+
+{% block titlePage %}
+<title>Controle de Acesso aos Apps - OpenSCC</title>
+{% endblock %}
+
+{% block mainContent %}
+<div class="container py-4">
+    <!-- Cabeçalho -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold text-dark mb-1">
+                <i class="fas fa-shield-alt text-primary me-2"></i>
+                Controle de Acesso aos Aplicativos
+            </h2>
+            <p class="text-muted mb-0">
+                Defina quais grupos de usuários podem acessar o <strong>Mimir</strong>, <strong>Odin</strong> e futuros módulos do OpenSCC.
+                Superusuários sempre mantêm acesso total.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'commons:admin_hub' %}" class="btn btn-outline-primary fw-semibold">
+                <i class="fas fa-tools me-1"></i> Painel Administrativo
+            </a>
+            <button type="button" class="btn btn-primary fw-semibold shadow-sm" onclick="abrirModalNovoApp()">
+                <i class="fas fa-plus me-1"></i> Novo App
+            </button>
+            <a href="/admin/commons/appaccessconfig/" class="btn btn-outline-secondary">
+                <i class="fas fa-cog me-1"></i> Django Admin
+            </a>
+        </div>
+    </div>
+
+    <!-- Alerta de novos apps detectados em INSTALLED_APPS -->
+    {% if unregistered_apps %}
+    <div class="alert alert-info border-0 shadow-sm mb-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <i class="fas fa-magic me-2"></i>
+                <strong>Novos apps detectados no projeto:</strong>
+                {% for item in unregistered_apps %}
+                    <span class="badge bg-primary ms-1">{{ item.app_name }}</span>
+                {% endfor %}
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                {% for item in unregistered_apps %}
+                <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    onclick="abrirModalNovoApp('{{ item.app_name|escapejs }}', '{{ item.display_name|escapejs }}', '{{ item.url_prefix|escapejs }}', '{{ item.home_url_name|escapejs }}')">
+                    <i class="fas fa-plus-circle me-1"></i> Configurar {{ item.display_name }}
+                </button>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Barra rápida para criar novo grupo -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-body py-3 px-4">
+            <form method="post" action="{% url 'commons:criar_grupo_rapido' %}" class="row g-2 align-items-center">
+                {% csrf_token %}
+                <div class="col-auto">
+                    <span class="fw-semibold text-secondary">
+                        <i class="fas fa-users me-1"></i> Criar novo grupo rapidamente:
+                    </span>
+                </div>
+                <div class="col-sm-4 col-md-3">
+                    <input type="text" name="group_name" class="form-control form-control-sm" placeholder="Ex: Secretaria, NDE, Bolsista" required>
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                        <i class="fas fa-plus me-1"></i> Adicionar Grupo
+                    </button>
+                </div>
+                <div class="col text-md-end">
+                    <small class="text-muted">
+                        Grupos ativos: <strong>{{ grupos|length }}</strong> &bull; Apps gerenciados: <strong>{{ app_rows|length }}</strong>
+                    </small>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Matriz Apps × Grupos -->
+    <form method="post" action="{% url 'commons:gerenciar_acesso_apps' %}">
+        {% csrf_token %}
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h5 class="mb-0 fw-bold text-dark">
+                    <i class="fas fa-th me-2 text-primary"></i> Matriz de Permissões (Apps × Grupos)
+                </h5>
+                <button type="submit" class="btn btn-success fw-semibold px-4 shadow-sm">
+                    <i class="fas fa-save me-1"></i> Salvar Matriz de Permissões
+                </button>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="min-width: 260px;" class="ps-4">Aplicativo / Módulo</th>
+                            <th class="text-center" style="min-width: 140px;">Regra</th>
+                            {% for grupo in grupos %}
+                                <th class="text-center" style="min-width: 110px;">
+                                    <span class="badge bg-dark bg-opacity-75 fw-semibold px-2 py-1">{{ grupo.name }}</span>
+                                </th>
+                            {% endfor %}
+                            <th class="text-end pe-4" style="min-width: 120px;">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in app_rows %}
+                        {% with cfg=row.config %}
+                        <tr class="{% if not cfg.ativo %}table-secondary opacity-75{% endif %}">
+                            <td class="ps-4">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded-3 bg-primary bg-opacity-10 text-primary" style="width: 38px; height: 38px;">
+                                        <i class="{{ cfg.icon_class|default:'fas fa-cubes' }}"></i>
+                                    </span>
+                                    <div>
+                                        <div class="fw-bold text-dark">
+                                            {{ cfg.display_name }}
+                                            <code class="ms-1 small text-muted">{{ cfg.app_name }}</code>
+                                        </div>
+                                        <div class="small text-muted">
+                                            {% if cfg.url_prefix %}{{ cfg.url_prefix }}{% else %}{{ row.resolved_url }}{% endif %}
+                                            {% if cfg.mostrar_no_menu %}
+                                                &bull; <span class="text-success"><i class="fas fa-bars"></i> Menu</span>
+                                            {% else %}
+                                                &bull; <span class="text-secondary">Oculto no menu</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+
+                            <td class="text-center">
+                                {% if not cfg.ativo %}
+                                    <span class="badge bg-danger">Inativo</span>
+                                {% elif cfg.acesso_publico %}
+                                    <span class="badge bg-info text-dark">Público</span>
+                                {% elif cfg.permitir_qualquer_autenticado %}
+                                    <span class="badge bg-success">Qualquer Logado</span>
+                                {% else %}
+                                    <span class="badge bg-primary">Por Grupo</span>
+                                {% endif %}
+                            </td>
+
+                            {% for grupo in grupos %}
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-flex justify-content-center m-0">
+                                    <input
+                                        class="form-check-input"
+                                        type="checkbox"
+                                        role="switch"
+                                        style="cursor: pointer; transform: scale(1.15);"
+                                        name="app_{{ cfg.id }}_groups"
+                                        value="{{ grupo.id }}"
+                                        id="chk_{{ cfg.id }}_{{ grupo.id }}"
+                                        {% if grupo.id in row.group_ids %}checked{% endif %}
+                                        {% if cfg.acesso_publico or cfg.permitir_qualquer_autenticado %}title="Atualmente este app está liberado globalmente (público ou qualquer usuário logado)."{% endif %}
+                                    >
+                                </div>
+                            </td>
+                            {% endfor %}
+
+                            <td class="text-end pe-4">
+                                <button
+                                    type="button"
+                                    class="btn btn-sm btn-outline-primary me-1"
+                                    title="Editar configurações do app"
+                                    data-id="{{ cfg.id }}"
+                                    data-app-name="{{ cfg.app_name }}"
+                                    data-display-name="{{ cfg.display_name }}"
+                                    data-description="{{ cfg.description }}"
+                                    data-url-prefix="{{ cfg.url_prefix }}"
+                                    data-home-url-name="{{ cfg.home_url_name }}"
+                                    data-icon-class="{{ cfg.icon_class }}"
+                                    data-ordem-menu="{{ cfg.ordem_menu }}"
+                                    data-ativo="{{ cfg.ativo|yesno:'1,0' }}"
+                                    data-acesso-publico="{{ cfg.acesso_publico|yesno:'1,0' }}"
+                                    data-permitir-qualquer="{{ cfg.permitir_qualquer_autenticado|yesno:'1,0' }}"
+                                    data-mostrar-menu="{{ cfg.mostrar_no_menu|yesno:'1,0' }}"
+                                    data-rotas-publicas="{{ cfg.rotas_publicas }}"
+                                    data-group-ids="{% for gid in row.group_ids %}{{ gid }}{% if not forloop.last %},{% endif %}{% endfor %}"
+                                    onclick="abrirModalEditarApp(this)">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-sm btn-outline-danger"
+                                    title="Remover configuração"
+                                    onclick="confirmarExclusaoApp({{ cfg.id }}, '{{ cfg.display_name|escapejs }}')">
+                                    <i class="fas fa-trash-alt"></i>
+                                </button>
+                            </td>
+                        </tr>
+                        {% endwith %}
+                        {% empty %}
+                        <tr>
+                            <td colspan="100" class="text-center py-5 text-muted">
+                                Nenhum aplicativo configurado ainda. Clique em <strong>Novo App</strong> para começar.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card-footer bg-light py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <small class="text-muted">
+                    <i class="fas fa-info-circle me-1"></i>
+                    As alterações entram em vigor imediatamente tanto no bloqueio de rotas quanto na exibição dinâmica do menu.
+                </small>
+                <button type="submit" class="btn btn-success fw-semibold px-4">
+                    <i class="fas fa-save me-1"></i> Salvar Matriz
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Formulário oculto de exclusão -->
+    <form id="formExcluirApp" method="post" style="display: none;">
+        {% csrf_token %}
+    </form>
+</div>
+
+<!-- Modal Criar / Editar App -->
+<div class="modal fade" id="modalAppConfig" tabindex="-1" aria-labelledby="modalAppConfigLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form method="post" action="{% url 'commons:salvar_app_config' %}">
+                {% csrf_token %}
+                <input type="hidden" name="app_id" id="field_app_id">
+
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold" id="modalAppConfigLabel">
+                        <i class="fas fa-cubes me-2"></i> Configurar Aplicativo
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Identificador (app_name) *</label>
+                            <input type="text" name="app_name" id="field_app_name" class="form-control" placeholder="ex: mimir, odin, thor" required>
+                            <div class="form-text">Deve corresponder ao <code>app_name</code> das URLs do app.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Nome de Exibição *</label>
+                            <input type="text" name="display_name" id="field_display_name" class="form-control" placeholder="ex: Mimir, Odin, Thor" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Prefixo de URL</label>
+                            <input type="text" name="url_prefix" id="field_url_prefix" class="form-control" placeholder="ex: /thor/">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Rota Inicial (Menu)</label>
+                            <input type="text" name="home_url_name" id="field_home_url_name" class="form-control" placeholder="ex: thor:home">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">Ordem</label>
+                            <input type="number" name="ordem_menu" id="field_ordem_menu" class="form-control" value="10" min="0">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">Ícone</label>
+                            <input type="text" name="icon_class" id="field_icon_class" class="form-control" value="fas fa-cubes" placeholder="fas fa-cubes">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Descrição</label>
+                            <input type="text" name="description" id="field_description" class="form-control" placeholder="Breve descrição do aplicativo">
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold d-block">Grupos Autorizados</label>
+                            <div class="border rounded-3 p-3 bg-light d-flex flex-wrap gap-3">
+                                {% for grupo in grupos %}
+                                <div class="form-check">
+                                    <input class="form-check-input modal-group-chk" type="checkbox" name="grupos_autorizados" value="{{ grupo.id }}" id="modal_grp_{{ grupo.id }}">
+                                    <label class="form-check-label fw-medium" for="modal_grp_{{ grupo.id }}">{{ grupo.name }}</label>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="row g-2 bg-light rounded-3 p-3 border mx-0">
+                                <div class="col-sm-6 col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" name="ativo" id="field_ativo" checked>
+                                        <label class="form-check-label fw-medium" for="field_ativo">App Ativo</label>
+                                    </div>
+                                </div>
+                                <div class="col-sm-6 col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" name="mostrar_no_menu" id="field_mostrar_no_menu" checked>
+                                        <label class="form-check-label fw-medium" for="field_mostrar_no_menu">Exibir no Menu</label>
+                                    </div>
+                                </div>
+                                <div class="col-sm-6 col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" name="acesso_publico" id="field_acesso_publico">
+                                        <label class="form-check-label fw-medium" for="field_acesso_publico">Público</label>
+                                    </div>
+                                </div>
+                                <div class="col-sm-6 col-md-3">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" name="permitir_qualquer_autenticado" id="field_permitir_qualquer">
+                                        <label class="form-check-label fw-medium" for="field_permitir_qualquer">Qualquer Logado</label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Rotas Públicas / Exceções (uma por linha)</label>
+                            <textarea name="rotas_publicas" id="field_rotas_publicas" rows="3" class="form-control font-monospace small" placeholder="ex:&#10;odin:campaign_landing&#10;/odin/api/v1/leads/"></textarea>
+                            <div class="form-text">Rotas listadas aqui continuam acessíveis mesmo para usuários fora dos grupos autorizados (ex: landing pages, webhooks, scanner mobile com token).</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">
+                        <i class="fas fa-save me-1"></i> Salvar Aplicativo
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function abrirModalNovoApp(appName = '', displayName = '', urlPrefix = '', homeUrlName = '') {
+    document.getElementById('modalAppConfigLabel').innerHTML = '<i class="fas fa-plus-circle me-2"></i> Cadastrar Novo Aplicativo';
+    document.getElementById('field_app_id').value = '';
+    document.getElementById('field_app_name').value = appName;
+    document.getElementById('field_display_name').value = displayName;
+    document.getElementById('field_description').value = '';
+    document.getElementById('field_url_prefix').value = urlPrefix;
+    document.getElementById('field_home_url_name').value = homeUrlName;
+    document.getElementById('field_icon_class').value = 'fas fa-cubes';
+    document.getElementById('field_ordem_menu').value = '30';
+    document.getElementById('field_ativo').checked = true;
+    document.getElementById('field_mostrar_no_menu').checked = true;
+    document.getElementById('field_acesso_publico').checked = false;
+    document.getElementById('field_permitir_qualquer').checked = false;
+    document.getElementById('field_rotas_publicas').value = '';
+
+    document.querySelectorAll('.modal-group-chk').forEach(chk => chk.checked = false);
+
+    new bootstrap.Modal(document.getElementById('modalAppConfig')).show();
+}
+
+function abrirModalEditarApp(btn) {
+    document.getElementById('modalAppConfigLabel').innerHTML = '<i class="fas fa-edit me-2"></i> Editar Aplicativo: ' + btn.dataset.displayName;
+    document.getElementById('field_app_id').value = btn.dataset.id;
+    document.getElementById('field_app_name').value = btn.dataset.appName;
+    document.getElementById('field_display_name').value = btn.dataset.displayName;
+    document.getElementById('field_description').value = btn.dataset.description || '';
+    document.getElementById('field_url_prefix').value = btn.dataset.urlPrefix || '';
+    document.getElementById('field_home_url_name').value = btn.dataset.homeUrlName || '';
+    document.getElementById('field_icon_class').value = btn.dataset.iconClass || 'fas fa-cubes';
+    document.getElementById('field_ordem_menu').value = btn.dataset.ordemMenu || '10';
+    document.getElementById('field_ativo').checked = btn.dataset.ativo === '1';
+    document.getElementById('field_mostrar_no_menu').checked = btn.dataset.mostrarMenu === '1';
+    document.getElementById('field_acesso_publico').checked = btn.dataset.acessoPublico === '1';
+    document.getElementById('field_permitir_qualquer').checked = btn.dataset.permitirQualquer === '1';
+    document.getElementById('field_rotas_publicas').value = btn.dataset.rotasPublicas || '';
+
+    const selectedIds = new Set((btn.dataset.groupIds || '').split(',').filter(Boolean));
+    document.querySelectorAll('.modal-group-chk').forEach(chk => {
+        chk.checked = selectedIds.has(chk.value);
+    });
+
+    new bootstrap.Modal(document.getElementById('modalAppConfig')).show();
+}
+
+function confirmarExclusaoApp(appId, displayName) {
+    if (confirm('Deseja realmente remover o controle de acesso do app "' + displayName + '"?')) {
+        const form = document.getElementById('formExcluirApp');
+        form.action = '/acesso-apps/' + appId + '/excluir/';
+        form.submit();
+    }
+}
+</script>
+{% endblock %}

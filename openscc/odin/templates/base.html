@@ -232,7 +232,19 @@
                             </span>
                         </a>
                         <ul class="dropdown-menu dropdown-menu-dark text-small shadow" aria-labelledby="dropdownUser">
-                            <li><a class="dropdown-item py-2" href="#"><i class="bi bi-person me-2"></i>Meu Perfil</a></li>
+                            <li><a class="dropdown-item py-2" href="{% url 'submission:perfil' %}"><i class="bi bi-person me-2"></i>Meu Perfil</a></li>
+                            {% if apps_acessiveis %}
+                                <li><hr class="dropdown-divider"></li>
+                                <li><h6 class="dropdown-header text-uppercase" style="font-size: 0.7rem;">Aplicativos</h6></li>
+                                {% for app_item in apps_acessiveis %}
+                                    <li><a class="dropdown-item py-2" href="{{ app_item.url }}"><i class="bi bi-box-arrow-up-right me-2"></i>{{ app_item.display_name }}</a></li>
+                                {% endfor %}
+                            {% endif %}
+                            {% if can_manage_app_access %}
+                                <li><hr class="dropdown-divider"></li>
+                                <li><a class="dropdown-item py-2 text-info" href="{% url 'commons:admin_hub' %}"><i class="bi bi-tools me-2"></i>Painel Administrativo</a></li>
+                                <li><a class="dropdown-item py-2 text-warning" href="{% url 'commons:gerenciar_acesso_apps' %}"><i class="bi bi-shield-lock me-2"></i>Controle de Acesso (Apps)</a></li>
+                            {% endif %}
                             <li><hr class="dropdown-divider"></li>
                             <!-- Usando account_logout caso você esteja usando django-allauth, senão mantenha sua URL original -->
                             <li><a class="dropdown-item py-2 text-danger" href="{% url 'submission:logout' %}"><i class="bi bi-box-arrow-right me-2"></i>Sair do Sistema</a></li>
