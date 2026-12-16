@@ -1,0 +1,105 @@
+{% extends 'base.html' %}
+
+{% block title %}Fila de WhatsApp - Odin{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom">
+    <div>
+        <h3 class="fw-bold text-dark mb-0"><i class="bi bi-whatsapp text-success me-2"></i>Fila de WhatsApp</h3>
+        <p class="text-muted mb-0">Mensagens da régua de relacionamento prontas para envio com um clique</p>
+    </div>
+    <div class="d-flex gap-2">
+        <form method="post" action="{% url 'odin:lead_process_funnel' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="submit" class="btn btn-outline-dark fw-bold"><i class="bi bi-lightning-charge me-1"></i> Processar Funil</button>
+        </form>
+        <a href="{% url 'odin:lead_list' %}" class="btn btn-outline-secondary"><i class="bi bi-funnel me-1"></i> Base Central</a>
+    </div>
+</div>
+
+<!-- Aviso conforme o modo de envio do WhatsApp -->
+{% if provider == 'manual' %}
+<div class="alert alert-info small">
+    <i class="bi bi-info-circle me-1"></i>
+    Modo <strong>manual</strong>: clique em <em>Abrir WhatsApp</em> (a mensagem já vai preenchida), envie e depois clique em <em>Já enviei</em>.
+    O candidato passa automaticamente para "Em Contato". Para envio automático, troque o modo em
+    {% if user.is_staff %}<a href="{% url 'admin:odin_funnelsettings_changelist' %}">Configurações do Funil</a>{% else %}Configurações do Funil (Admin){% endif %}.
+</div>
+{% elif provider == 'meta_fila' %}
+<div class="alert alert-info small">
+    <i class="bi bi-info-circle me-1"></i>
+    Modo <strong>automático com fila de reserva</strong>: as mensagens saem sozinhas pela API do WhatsApp.
+    Aqui aparecem só as que a API não conseguiu entregar (token vencido, número inválido, fora da janela de 24h...).
+</div>
+{% endif %}
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4 py-3">Candidato</th>
+                        <th>Mensagem</th>
+                        <th>Gerada em</th>
+                        <th class="text-end pe-4">Ação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for msg in queue %}
+                    <tr>
+                        <td class="ps-4">
+                            <a href="{% url 'odin:lead_timeline' msg.lead.id %}" class="fw-bold text-dark text-decoration-none">{{ msg.lead.name }}</a>
+                            <div class="small text-muted">{{ msg.recipient }} · {{ msg.lead.get_status_display }}</div>
+                        </td>
+                        <td style="max-width: 420px;">
+                            <div class="small fw-bold">{{ msg.template.name|default:"Mensagem avulsa" }}</div>
+                            <div class="small text-muted text-truncate">{{ msg.body }}</div>
+                        </td>
+                        <td><span class="small text-muted">{{ msg.created_at|date:"d/m/Y H:i" }}</span></td>
+                        <td class="text-end pe-4">
+                            <div class="d-inline-flex gap-1">
+                                {% if msg.whatsapp_link %}
+                                    <a href="{{ msg.whatsapp_link }}" target="_blank" class="btn btn-success btn-sm"><i class="bi bi-whatsapp me-1"></i> Abrir WhatsApp</a>
+                                {% endif %}
+                                <form method="post" action="{% url 'odin:contact_message_mark_sent' msg.id %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-success btn-sm"><i class="bi bi-check2-all me-1"></i> Já enviei</button>
+                                </form>
+                                <form method="post" action="{% url 'odin:contact_message_skip' msg.id %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Descartar"><i class="bi bi-x-lg"></i></button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="4" class="text-center py-5 text-muted">
+                            <i class="bi bi-check2-circle fs-1 d-block mb-2 text-success"></i>
+                            Nenhuma mensagem de WhatsApp aguardando envio.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+{% if recent_failures %}
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white fw-bold text-danger"><i class="bi bi-exclamation-triangle me-1"></i> Falhas Recentes de Envio (E-mail/WhatsApp)</div>
+    <ul class="list-group list-group-flush">
+        {% for f in recent_failures %}
+            <li class="list-group-item small">
+                <a href="{% url 'odin:lead_timeline' f.lead.id %}" class="fw-bold text-dark">{{ f.lead.name }}</a>
+                · {{ f.get_channel_display }} · {{ f.attempts }} tentativa(s)
+                <div class="text-muted">{{ f.error_message|truncatechars:200 }}</div>
+            </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+{% endblock %}

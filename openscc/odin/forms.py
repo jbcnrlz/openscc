@@ -440,3 +440,28 @@ class UpdateLeadsStatusForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['arquivo'].widget.attrs.update({'class': 'form-control', 'accept': '.xls,.html'})
+
+class LeadInteractionForm(forms.ModelForm):
+    """Registro de interação pela equipe (ligação, resposta, observação etc.)"""
+    class Meta:
+        model = LeadInteraction
+        fields = ['interaction_type', 'description']
+        labels = {
+            'interaction_type': 'O que aconteceu?',
+            'description': 'Detalhes (opcional)',
+        }
+        widgets = {
+            'interaction_type': forms.Select(attrs={'class': 'form-select'}),
+            'description': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 1,
+                'placeholder': 'Ex: Liguei e ele pediu para retornar depois do almoço.'
+            }),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # O cadastro é registrado pelo sistema
+        self.fields['interaction_type'].choices = [
+            c for c in LeadInteraction.TYPE_CHOICES if c[0] != 'CADASTRO'
+        ]

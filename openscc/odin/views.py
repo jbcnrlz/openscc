@@ -1314,6 +1314,15 @@ class CampaignLeadUpdateView(ProfessorRequiredMixin, UpdateView):
         context['title'] = "Atualizar Status do Lead"
         return context
 
+    def form_valid(self, form):
+        # Registra quem mudou a etapa no histórico do candidato
+        form.instance._funil_contexto = {
+            'motivo': 'Etapa alterada manualmente pela equipe',
+            'usuario': self.request.user,
+            'automatico': False,
+        }
+        return super().form_valid(form)
+
     def get_success_url(self):
         # Volta automaticamente para o dashboard da campanha atual do lead
         return reverse_lazy('odin:campaign_dashboard', kwargs={'pk': self.object.campaign.id})
@@ -1399,6 +1408,10 @@ class ImportIsencaoView(ProfessorRequiredMixin, FormView):
 
             # Salva todos os 56 de uma vez no banco de dados!
             CampaignLead.objects.bulk_create(novos_leads)
+
+            # O bulk_create não dispara o signal, então registra os importados no funil
+            from .funil_vestibular import MotorFunilVestibular
+            MotorFunilVestibular().sincronizar_leads_sem_historico()
             
             messages.success(self.request, f"{len(novos_leads)} candidatos importados com sucesso para a fila de Isenção!")
             
@@ -1528,6 +1541,11 @@ class UpdateLeadsStatusView(ProfessorRequiredMixin, FormView):
                     # Se achou o lead e o status dele for diferente, atualiza
                     for lead in leads_encontrados:
                         if lead.status != novo_status:
+                            lead._funil_contexto = {
+                                'motivo': f"Planilha de acompanhamento: '{status_raw}'",
+                                'usuario': self.request.user,
+                                'automatico': True,
+                            }
                             lead.status = novo_status
                             lead.save(update_fields=['status'])
                             atualizados += 1
@@ -2055,3 +2073,192 @@ class VestibularPublicExecutiveDashboardView(View):
             return response
 
         return render(request, 'odin/executive_decision_dashboard.html', exec_ctx)
+
+
+# ==========================================
+# AUTOMAÇÃO DO FUNIL DE CANDIDATOS
+# ==========================================
+
+class LeadTimelineView(ProfessorRequiredMixin, DetailView):
+    """Ficha do candidato com a etapa atual, as interações, o histórico e as mensagens"""
+    model = CampaignLead
+    template_name = 'odin/lead_timeline.html'
+    context_object_name = 'lead'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from .canais_contato import gerar_link_whatsapp
+
+        lead = self.object
+        context['interaction_form'] = LeadInteractionForm()
+        context['interactions'] = lead.interactions.select_related('created_by')
+        context['status_history'] = lead.status_history.select_related('changed_by')
+
+        mensagens = list(lead.contact_messages.select_related('template'))
+        for m in mensagens:
+            # Link do WhatsApp com o texto pronto
+            m.whatsapp_link = gerar_link_whatsapp(m.recipient, m.body) if m.channel == 'WHATSAPP' else ''
+        context['contact_messages'] = mensagens
+
+        # Etapas do funil na ordem
+        etapas = [(codigo, rotulo) for codigo, rotulo in CampaignLead.STATUS_CHOICES if codigo != 'desistiu']
+        posicao_atual = lead.FUNNEL_ORDER.get(lead.status, -1)
+        context['funnel_steps'] = [
+            {'code': codigo, 'label': rotulo, 'done': lead.FUNNEL_ORDER[codigo] <= posicao_atual,
+             'current': codigo == lead.status}
+            for codigo, rotulo in etapas
+        ]
+        return context
+
+
+class LeadInteractionCreateView(ProfessorRequiredMixin, View):
+    """Registra uma interação feita pela equipe"""
+
+    def post(self, request, pk):
+        lead = get_object_or_404(CampaignLead, pk=pk)
+        form = LeadInteractionForm(request.POST)
+
+        if form.is_valid():
+            from .funil_vestibular import MotorFunilVestibular
+            status_antes = lead.get_status_display()
+            MotorFunilVestibular().registrar_interacao(
+                lead,
+                form.cleaned_data['interaction_type'],
+                descricao=form.cleaned_data['description'],
+                usuario=request.user,
+            )
+            lead.refresh_from_db()
+            if lead.get_status_display() != status_antes:
+                messages.success(request, f"Interação registrada. O candidato avançou para: {lead.get_status_display()}.")
+            else:
+                messages.success(request, "Interação registrada na linha do tempo do candidato.")
+        else:
+            messages.error(request, "Não foi possível registrar a interação. Verifique os campos.")
+
+        return redirect('odin:lead_timeline', pk=pk)
+
+
+class LeadDispatchNowView(ProfessorRequiredMixin, View):
+    """Envia agora as mensagens pendentes do candidato"""
+
+    def post(self, request, pk):
+        from .funil_vestibular import MotorFunilVestibular
+        lead = get_object_or_404(CampaignLead, pk=pk)
+        motor = MotorFunilVestibular()
+        motor.instalar_mensagens_padrao()
+        agendadas = motor.agendar_mensagens(lead, somente_imediatas=False)
+        stats = motor.despachar_pendentes(lead)
+        messages.info(
+            request,
+            f"{len(agendadas)} nova(s) mensagem(ns) agendada(s) · {stats['enviadas']} enviada(s) · "
+            f"{stats['falhas']} falha(s) · {stats['aguardando_equipe']} aguardando envio manual no WhatsApp."
+        )
+        return redirect('odin:lead_timeline', pk=pk)
+
+
+class WhatsAppQueueView(ProfessorRequiredMixin, ListView):
+    """Lista as mensagens de WhatsApp que a equipe ainda precisa enviar"""
+    model = LeadContactMessage
+    template_name = 'odin/whatsapp_queue.html'
+    context_object_name = 'queue'
+
+    def get_queryset(self):
+        return LeadContactMessage.objects.filter(
+            channel='WHATSAPP', status='PENDING'
+        ).filter(
+            Q(lead__campaign__created_by=self.request.user) |
+            Q(lead__campaign__collaborators=self.request.user) |
+            Q(lead__campaign__isnull=True)
+        ).select_related('lead', 'lead__campaign', 'template').distinct().order_by('created_at')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from .canais_contato import gerar_link_whatsapp
+        for m in context['queue']:
+            m.whatsapp_link = gerar_link_whatsapp(m.recipient, m.body)
+        from .config_funil import obter_config
+        context['provider'] = obter_config().whatsapp_provider
+        context['recent_failures'] = LeadContactMessage.objects.filter(status='FAILED').select_related('lead')[:10]
+        return context
+
+
+class ContactMessageMarkSentView(ProfessorRequiredMixin, View):
+    """Marca como enviada a mensagem que a equipe mandou pelo WhatsApp"""
+
+    def post(self, request, pk):
+        from .funil_vestibular import MotorFunilVestibular
+        mensagem = get_object_or_404(LeadContactMessage, pk=pk, status__in=['PENDING', 'FAILED'])
+        MotorFunilVestibular().marcar_enviada_manualmente(mensagem, request.user)
+        messages.success(request, f"Envio para {mensagem.lead.name} registrado no funil.")
+        return redirect(request.POST.get('next') or 'odin:whatsapp_queue')
+
+
+class ContactMessageSkipView(ProfessorRequiredMixin, View):
+    """Descarta uma mensagem pendente"""
+
+    def post(self, request, pk):
+        mensagem = get_object_or_404(LeadContactMessage, pk=pk, status__in=['PENDING', 'FAILED'])
+        mensagem.status = 'SKIPPED'
+        mensagem.error_message = f"Descartada por {request.user.get_full_name() or request.user.username}."
+        mensagem.save(update_fields=['status', 'error_message'])
+        messages.info(request, "Mensagem descartada.")
+        return redirect(request.POST.get('next') or 'odin:whatsapp_queue')
+
+
+class ProcessFunnelNowView(ProfessorRequiredMixin, View):
+    """Executa a rotina do funil (o mesmo que o comando processar_funil_vestibular)"""
+
+    def post(self, request):
+        from .funil_vestibular import MotorFunilVestibular
+        resumo = MotorFunilVestibular().processar()
+        messages.success(
+            request,
+            f"Funil processado: {resumo['mensagens_agendadas']} mensagem(ns) agendada(s), "
+            f"{resumo.get('enviadas', 0)} enviada(s), {resumo.get('falhas', 0)} falha(s), "
+            f"{resumo['leads_encerrados']} candidato(s) encerrado(s) por prazo."
+        )
+        return redirect(request.POST.get('next') or 'odin:lead_list')
+
+
+# --- Links Públicos das Mensagens (sem login) ---
+
+class LeadTrackedLinkView(View):
+    """Registra o clique no link de inscrição e redireciona para o site do vestibular"""
+
+    def get(self, request, token):
+        from .funil_vestibular import MotorFunilVestibular, ler_token_candidato
+        from .config_funil import obter_config
+        destino = obter_config().vestibular_inscricao_url
+
+        lead = CampaignLead.objects.filter(pk=ler_token_candidato(token)).first()
+        if lead:
+            MotorFunilVestibular().registrar_interacao(
+                lead, 'LINK_CLICADO',
+                descricao='Candidato abriu o link de inscrição enviado pela régua de relacionamento.',
+                automatico=True,
+            )
+        return redirect(destino)
+
+
+class LeadOptOutView(View):
+    """Descadastro do candidato (LGPD), com botão de confirmação"""
+    template_name = 'odin/lead_opt_out.html'
+
+    def _obter_lead(self, token):
+        from .funil_vestibular import ler_token_candidato
+        return CampaignLead.objects.filter(pk=ler_token_candidato(token)).first()
+
+    def get(self, request, token):
+        lead = self._obter_lead(token)
+        return render(request, self.template_name, {'lead': lead, 'done': False}, status=200 if lead else 404)
+
+    def post(self, request, token):
+        from .funil_vestibular import MotorFunilVestibular
+        lead = self._obter_lead(token)
+        if not lead:
+            return render(request, self.template_name, {'lead': None, 'done': False}, status=404)
+        if not lead.opt_out:
+            MotorFunilVestibular().registrar_interacao(
+                lead, 'OPT_OUT', descricao='Candidato se descadastrou pelo link da mensagem.', automatico=True
+            )
+        return render(request, self.template_name, {'lead': lead, 'done': True})

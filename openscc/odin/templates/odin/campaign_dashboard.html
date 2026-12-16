@@ -401,6 +401,9 @@
                                         <a href="https://wa.me/55{{ lead.phone|slugify }}" target="_blank" class="btn btn-success" title="Chamar no WhatsApp">
                                             <i class="bi bi-whatsapp"></i>
                                         </a>
+                                        <a href="{% url 'odin:lead_timeline' lead.id %}" class="btn btn-outline-dark" title="Linha do Tempo / Funil">
+                                            <i class="bi bi-clock-history"></i>
+                                        </a>
                                         <a href="{% url 'odin:lead_update' lead.id %}" class="btn btn-outline-primary" title="Atualizar Status">
                                             <i class="bi bi-pencil-square"></i>
                                         </a>
