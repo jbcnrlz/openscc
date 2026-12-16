@@ -94,6 +94,12 @@ Módulo de governança acadêmica e inteligência estratégica:
   - Gestão de campanhas de vestibular, delegação de ações de divulgação para docentes, controle de despesas, fotos e captação de leads (Landing Page pública + QR Code + API REST `/odin/api/v1/leads/`).
   - **Preditor ML & Simulador de Vestibular (`vestibular_ml_predictor`)**:
     - Curva S logística de inscrições, projeção por curso, velocidade diária, funil de conversão (Inscritos → Pagos/Isentos), análise de elasticidade de canais e recomendações táticas.
+  - **Automação do Funil de Candidatos (`funil_vestibular.py`)**:
+    - O candidato avança sozinho pelas etapas (*Novo → Em Contato → Isenção → Boleto Gerado → Pago*) conforme as interações registradas: cadastro na Landing Page/API/ação de campo, envio de mensagens, ligação, resposta, clique no link de inscrição, planilha XLS de acompanhamento etc. O funil nunca regride sozinho e quem desistiu volta automaticamente se clicar no link ou responder;
+    - **Régua de Relacionamento** editável no Django Admin (*Mensagens Automáticas do Funil*): mensagens por etapa, canal (E-mail/WhatsApp) e dias de espera (follow-up por inatividade), com variáveis `{primeiro_nome}`, `{curso}`, `{link_inscricao}`, `{link_descadastro}` etc.;
+    - Disparo por **E-mail (SMTP)** e **WhatsApp** (`manual` com Fila de WhatsApp e link `wa.me` pré-preenchido, ou automático via **WhatsApp Cloud API** da Meta);
+    - Linha do tempo por candidato (`/odin/lead/<id>/historico/`), histórico auditável de mudanças de etapa, link de inscrição rastreável e descadastro em conformidade com a LGPD;
+    - Rotina periódica `python manage.py processar_funil_vestibular` (follow-ups, encerramento após o fim das inscrições e reenvio de falhas), também disponível no botão **Processar Funil** da Base Central de Leads.
   - **Painel Executivo Compartilhável (Link Público Assinado)**:
     - Geração de links externos assinados criptograficamente (`django.core.signing`) com expiração configurável (7, 15, 30, 90 dias) ou revogação imediata;
     - Permite que gestores e diretores sem conta no sistema visualizem os KPIs e utilizem o **Simulador Interativo "E Se?"** (ajuste de orçamento e ações em escolas para simular o impacto projetado nas inscrições).
@@ -160,7 +166,29 @@ python manage.py migrate
 python manage.py createsuperuser
 ```
 
-### 5. Iniciar o servidor de desenvolvimento
+### 5. Automação do Funil do Vestibular (E-mail e WhatsApp)
+A forma mais simples é pelo **Django Admin → Odin → Configurações do Funil (E-mail e WhatsApp)**: servidor de e-mail (ex: Gmail), modo do WhatsApp (*Manual*, *Automático com Fila de Reserva* ou *Simulação*), token da WhatsApp Cloud API, links e envio de mensagens de teste, sem linha de comando.
+
+Campos deixados em branco no Admin usam os valores do final do `settings.py`, que também podem ser definidos por variáveis de ambiente:
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `OPENSCC_DB_NAME` / `_USER` / `_PASSWORD` / `_HOST` / `_PORT` | `openscc` / `openscc` / vazio / `localhost` / `3306` | Conexão com o MySQL |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | vazio | SMTP institucional. Sem `EMAIL_HOST` os e-mails são apenas impressos no terminal |
+| `ODIN_SITE_URL` | `http://localhost:8000` | Endereço público usado nos links enviados aos candidatos |
+| `ODIN_VESTIBULAR_INSCRICAO_URL` | `https://www.vestibularfatec.com.br/` | Destino do link de inscrição (após registrar o clique) |
+| `ODIN_WHATSAPP_PROVIDER` | `manual` | `manual` (Fila de WhatsApp), `meta_fila` (WhatsApp Cloud API com a Fila como reserva) ou `console` (apenas imprime no terminal) |
+| `ODIN_WHATSAPP_TOKEN`, `ODIN_WHATSAPP_PHONE_NUMBER_ID` | vazio | Credenciais da WhatsApp Cloud API (modo `meta`) |
+| `ODIN_FUNIL_ENVIO_IMEDIATO` | `True` | Envia as mensagens no momento da mudança de etapa |
+| `ODIN_FUNIL_DIAS_TOLERANCIA_ENCERRAMENTO` | `5` | Dias após o fim das inscrições até marcar como "Desistiu" quem não concluiu |
+
+Agende a rotina para rodar a cada hora (Agendador de Tarefas do Windows ou `cron`):
+```bash
+python manage.py processar_funil_vestibular
+```
+> No modo `meta`, mensagens iniciadas pela instituição fora da janela de 24h só são entregues com um template aprovado pela Meta (campo *Template aprovado no WhatsApp Business* da mensagem).
+
+### 6. Iniciar o servidor de desenvolvimento
 ```bash
 python manage.py runserver
 ```
