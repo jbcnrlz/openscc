@@ -1,155 +1,345 @@
 {% extends "mimirBase.html" %}
 
 {% block mainContent %}
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1>
-            <i class="fas fa-chalkboard-teacher"></i>
-            Guia do Tutor
-        </h1>
+<div class="container-fluid px-4 py-4 mb-5">
+    <!-- Cabeçalho -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-3">
         <div>
+            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-1 mb-1 fw-semibold">
+                <i class="fas fa-chalkboard-teacher me-1"></i> Estúdio Flexível do Guia do Tutor (PBL)
+            </span>
+            <h2 class="fw-bold text-dark mb-0">{{ problema.titulo }}</h2>
+            <p class="text-muted small mb-0">
+                Personalize seções, estilo, fontes e instruções para gerar, refinar ou complementar o guia sem perder suas edições.
+            </p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <a href="{% url 'mimir:problemaDetail' problema.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fas fa-arrow-left me-1"></i> Voltar ao Problema
+            </a>
             {% if guia_tutor %}
-            <a href="{% url 'mimir:exportarGuiaPDF' problema.pk %}" class="btn btn-danger me-2">
-                <i class="fas fa-file-pdf"></i> Exportar PDF
-            </a>
-            {% endif %}
-            <a href="{% url 'mimir:problemaDetail' problema.pk %}" class="btn btn-outline-secondary me-2">
-                <i class="fas fa-arrow-left"></i> Voltar ao Problema
-            </a>
-            {% if guia_tutor and pode_editar_assunto %}
-            <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}" class="d-inline">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-warning">
-                    <i class="fas fa-sync-alt"></i> Atualizar Guia
+                <button type="button" class="btn btn-outline-dark btn-sm fw-semibold" onclick="copiarMarkdownGuia()">
+                    <i class="fas fa-copy me-1"></i> Copiar Texto
                 </button>
-            </form>
-            <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-outline-primary me-2">
-                <i class="fas fa-edit"></i> Editar Guia
-            </a>
-            {% elif not pode_editar_assunto %}
-            <span class="badge bg-secondary px-3 py-2"><i class="fas fa-eye me-1"></i>Somente Leitura</span>
+                <a href="{% url 'mimir:exportarGuiaPDF' problema.pk %}" class="btn btn-outline-danger btn-sm fw-semibold">
+                    <i class="fas fa-file-pdf me-1"></i> Exportar PDF
+                </a>
+            {% endif %}
+            {% if pode_editar_assunto %}
+                <button type="button" class="btn btn-primary btn-sm fw-bold shadow-sm" data-bs-toggle="collapse" data-bs-target="#collapseStudioGuia">
+                    <i class="fas fa-sliders-h me-1"></i> {% if guia_tutor %}Personalizar / Refinar com IA{% else %}Configurar Geração IA{% endif %}
+                </button>
+                <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-success btn-sm fw-bold shadow-sm">
+                    <i class="fas fa-edit me-1"></i> {% if guia_tutor %}Editar Manualmente{% else %}Escrever do Zero{% endif %}
+                </a>
+            {% else %}
+                <span class="badge bg-secondary px-3 py-2"><i class="fas fa-eye me-1"></i>Somente Leitura</span>
             {% endif %}
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-md-4">
-            
-            <div class="card mb-4">
-                <div class="card-header bg-primary text-white">
-                    <h5 class="card-title mb-0">
-                        <i class="fas fa-info-circle"></i> Informações do Problema
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show shadow-sm mb-4" role="alert">
+                <i class="fas fa-info-circle me-1"></i> {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <div class="row g-4">
+        <!-- Coluna Lateral: Contexto do Problema e Índice Clicável -->
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm mb-3">
+                <div class="card-header bg-dark text-white py-3">
+                    <h5 class="mb-0 fw-bold fs-6">
+                        <i class="fas fa-info-circle text-info me-2"></i>Contexto do Caso PBL
                     </h5>
                 </div>
-                <div class="card-body">
-                    <h6>{{ problema.titulo }}</h6>
-                    <p class="mb-2"><strong>Tema:</strong> {{ problema.tema.nome }}</p>
-                    <p class="mb-2"><strong>Assunto:</strong> {{ problema.assunto.nome }}</p>
-                    <p class="mb-2"><strong>Data de Aplicação:</strong> {{ problema.dataAplicacao|date:"d/m/Y" }}</p>
-                    
-                    <div class="mt-3">
-                        <strong>Objetivos:</strong>
-                        <ul class="list-unstyled mt-1">
+                <div class="card-body p-4">
+                    <div class="mb-3 pb-2 border-bottom">
+                        <div class="small text-muted">Tema / Assunto</div>
+                        <div class="fw-bold text-dark">{{ problema.tema.nome }}</div>
+                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle mt-1">{{ problema.assunto.nome }}</span>
+                        <span class="badge bg-light text-secondary border mt-1">{{ partes_problema|length }} parte(s)</span>
+                    </div>
+
+                    <div class="mb-3 pb-2 border-bottom">
+                        <div class="small text-muted fw-bold mb-1">Objetivos de Aprendizagem</div>
+                        <ul class="list-unstyled small mb-0">
                             {% for objetivo in problema.objetivos.all %}
-                            <li><small class="text-muted">• {{ objetivo.descricao }}</small></li>
+                                <li class="mb-1 d-flex align-items-start gap-2">
+                                    <i class="fas fa-bullseye text-success mt-1" style="font-size: 0.72rem;"></i>
+                                    <span class="text-dark">{{ objetivo.descricao }}</span>
+                                </li>
+                            {% empty %}
+                                <li class="text-muted fst-italic">Nenhum objetivo vinculado.</li>
                             {% endfor %}
                         </ul>
                     </div>
 
-                    {% if not guia_tutor %}
-                    <div class="alert alert-warning mt-3">
-                        <small>
-                            <i class="fas fa-exclamation-triangle"></i>
-                            Guia do Tutor ainda não gerado.
-                        </small>
+                    {% if guia_tutor %}
+                    <div class="small text-muted">
+                        <div><i class="far fa-clock me-1"></i> Criado: <strong>{{ guia_tutor.criado_em|date:"d/m/Y H:i" }}</strong></div>
+                        <div><i class="fas fa-sync-alt me-1"></i> Atualizado: <strong>{{ guia_tutor.atualizado_em|date:"d/m/Y H:i" }}</strong></div>
+                    </div>
+                    {% else %}
+                    <div class="alert alert-warning small py-2 mb-0">
+                        <i class="fas fa-sparkles me-1"></i> Configure os blocos ao lado e gere seu Guia do Tutor personalizado, ou clique em <strong>Escrever do Zero</strong>.
                     </div>
                     {% endif %}
                 </div>
             </div>
 
-            <div class="card">
-                <div class="card-header">
-                    <h5 class="card-title mb-0">Ações</h5>
+            {% if guia_tutor %}
+            <!-- Card Próprio e Confortável para o Índice Dinâmico (TOC) -->
+            <div class="card border-0 shadow-sm sticky-top d-none" id="boxIndiceGuia" style="top: 1.25rem;">
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold text-dark">
+                        <i class="fas fa-list-ul text-primary me-2"></i>Índice do Guia
+                    </h6>
+                    <span class="badge bg-light text-secondary border" id="badgeQtdIndice">0</span>
                 </div>
-                <div class="card-body">
-                    {% if not guia_tutor and pode_editar_assunto %}
-                    <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-success btn-sm w-100 mb-2">
-                            <i class="fas fa-robot"></i> Gerar Guia do Tutor
-                        </button>
-                    </form>
-                    {% endif %}
-                    
-                    <a href="{% url 'mimir:problemaDetail' problema.pk %}" class="btn btn-outline-secondary btn-sm w-100 mb-2">
-                        <i class="fas fa-file-alt"></i> Ver Problema Completo
-                    </a>
-                    
-                    {% if guia_tutor %}
-                    <div class="mt-3">
-                        <small class="text-muted">
-                            <i class="fas fa-clock"></i>
-                            Última atualização: {{ guia_tutor.atualizado_em|date:"d/m/Y H:i" }}
-                        </small>
-                    </div>
-                    {% endif %}
+                <div class="card-body p-2">
+                    <nav id="listaIndiceGuia" class="guia-toc-list"></nav>
                 </div>
             </div>
+            {% endif %}
         </div>
 
-        <div class="col-md-8">
-            {% if guia_tutor %}
-            <div class="card">
-                <div class="card-header bg-success text-white">
-                    <h5 class="card-title mb-0">
-                        <i class="fas fa-book"></i>
-                        Guia do Tutor - {{ problema.titulo }}
-                    </h5>
-                </div>
-                <div class="card-body">
-                    <div class="guia-content">
-                        {{ guia_tutor.conteudo|linebreaks }}
+        <!-- Coluna Principal: Estúdio Flexível + Leitor Renderizado -->
+        <div class="col-lg-8">
+            {% if pode_editar_assunto %}
+            <!-- Painel Estúdio de Geração / Refinamento / Complemento -->
+            <div class="collapse {% if abrir_studio %}show{% endif %} mb-4" id="collapseStudioGuia">
+                <div class="card border-0 shadow-sm border-top border-primary border-4">
+                    <div class="card-header bg-white py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="mb-0 fw-bold text-dark fs-6">
+                                <i class="fas fa-wand-magic-sparkles text-primary me-2"></i>
+                                {% if guia_tutor %}Personalizar, Refinar ou Expandir Guia com IA{% else %}Configurar Novo Guia do Tutor com IA{% endif %}
+                            </h5>
+                            <small class="text-muted">Escolha exatamente o que você quer gerar — sem estrutura engessada.</small>
+                        </div>
+                        {% if guia_tutor %}
+                        <button type="button" class="btn-close" data-bs-toggle="collapse" data-bs-target="#collapseStudioGuia"></button>
+                        {% endif %}
+                    </div>
+                    <div class="card-body p-4">
+                        <form method="post" action="{% if guia_tutor %}{% url 'mimir:atualizarGuiaTutor' problema.pk %}{% else %}{% url 'mimir:gerarGuiaTutor' problema.pk %}{% endif %}" id="formStudioGuia">
+                            {% csrf_token %}
+                            <input type="hidden" name="config_avancada" value="1">
+                            <input type="hidden" name="selecionou_fontes" value="1">
+
+                            <!-- 1. Modo de Operação (quando já existe guia) -->
+                            {% if guia_tutor %}
+                            <div class="mb-4">
+                                <label class="form-label fw-bold small text-dark mb-2">1. O que você deseja fazer com o guia atual?</label>
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="card border p-3 h-100 card-radio-opt" style="cursor:pointer;">
+                                            <div class="d-flex align-items-center gap-2 mb-1">
+                                                <input type="radio" name="modo_geracao" value="refinar" class="form-check-input m-0" checked>
+                                                <strong class="small text-dark"><i class="fas fa-sparkles text-primary me-1"></i>Refinar Atual</strong>
+                                            </div>
+                                            <small class="text-muted" style="font-size: 0.74rem;">Mantém suas edições e aplica ajustes/melhorias pedidas.</small>
+                                        </label>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="card border p-3 h-100 card-radio-opt" style="cursor:pointer;">
+                                            <div class="d-flex align-items-center gap-2 mb-1">
+                                                <input type="radio" name="modo_geracao" value="complementar" class="form-check-input m-0">
+                                                <strong class="small text-dark"><i class="fas fa-plus-circle text-success me-1"></i>Adicionar Seções</strong>
+                                            </div>
+                                            <small class="text-muted" style="font-size: 0.74rem;">Anexa apenas novos blocos ao final sem apagar nada.</small>
+                                        </label>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="card border p-3 h-100 card-radio-opt" style="cursor:pointer;">
+                                            <div class="d-flex align-items-center gap-2 mb-1">
+                                                <input type="radio" name="modo_geracao" value="novo" class="form-check-input m-0">
+                                                <strong class="small text-dark"><i class="fas fa-sync-alt text-warning me-1"></i>Recriar do Zero</strong>
+                                            </div>
+                                            <small class="text-muted" style="font-size: 0.74rem;">Substitui o guia atual por uma geração totalmente nova.</small>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            {% else %}
+                            <input type="hidden" name="modo_geracao" value="novo">
+                            {% endif %}
+
+                            <!-- 2. Estilo e Profundidade -->
+                            <div class="mb-4">
+                                <label class="form-label fw-bold small text-dark mb-2">Estilo e Profundidade do Guia</label>
+                                <div class="row g-2">
+                                    {% for cod, est in estilos_disponiveis.items %}
+                                    <div class="col-md-6">
+                                        <label class="card border p-2 px-3 h-100 card-radio-opt" style="cursor:pointer;">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <input type="radio" name="estilo" value="{{ cod }}" class="form-check-input m-0" {% if cod == 'equilibrado' %}checked{% endif %}>
+                                                <strong class="small text-dark">{{ est.titulo }}</strong>
+                                            </div>
+                                            <small class="text-muted mt-1" style="font-size: 0.74rem;">{{ est.descricao }}</small>
+                                        </label>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+
+                            <!-- 3. Seções Modulares -->
+                            <div class="mb-4">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <label class="form-label fw-bold small text-dark mb-0">Blocos / Seções a Incluir</label>
+                                    <div class="d-flex gap-1">
+                                        <button type="button" class="btn btn-xs btn-outline-primary" onclick="selecionarSecoesGuia('essenciais')">Essenciais</button>
+                                        <button type="button" class="btn btn-xs btn-outline-success" onclick="selecionarSecoesGuia('todas')">Marcar Todas</button>
+                                        <button type="button" class="btn btn-xs btn-outline-secondary" onclick="selecionarSecoesGuia('nenhuma')">Limpar</button>
+                                    </div>
+                                </div>
+                                <div class="row g-2">
+                                    {% for sec in secoes_disponiveis %}
+                                    <div class="col-md-6">
+                                        <label class="card border p-2 px-3 h-100 card-check-opt" style="cursor:pointer;">
+                                            <div class="d-flex align-items-start gap-2">
+                                                <input type="checkbox" name="secoes" value="{{ sec.codigo }}"
+                                                       data-padrao="{{ sec.padrao|yesno:'1,0' }}"
+                                                       class="form-check-input mt-1 chk-secao-guia"
+                                                       {% if sec.padrao %}checked{% endif %}>
+                                                <div>
+                                                    <div class="fw-semibold small text-dark">{{ sec.titulo }}</div>
+                                                    <div class="text-muted" style="font-size: 0.72rem; line-height: 1.3;">{{ sec.resumo }}</div>
+                                                </div>
+                                            </div>
+                                        </label>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+
+                            <!-- 4. Diretrizes Personalizadas + Chips Rápidos -->
+                            <div class="mb-3">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <label for="txtInstrucoesExtrasGuia" class="form-label fw-bold small text-dark mb-0">
+                                        Instruções Personalizadas para a IA (Opcional)
+                                    </label>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                                onclick="adicionarChipGuia('Organize o guia em formato prático com checklists rápidos para uso em sala.')">
+                                            + Checklist de Sala
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                                onclick="adicionarChipGuia('Inclua uma tabela comparativa das principais hipóteses, evidências a favor e contra.')">
+                                            + Tabela Comparativa
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                                onclick="adicionarChipGuia('Destaque 3 perguntas-chave para destravar alunos que fiquem em silêncio em cada parte.')">
+                                            + Perguntas Destravadoras
+                                        </button>
+                                        <button type="button" class="btn btn-xs btn-light border text-secondary"
+                                                onclick="adicionarChipGuia('Foque em alunos iniciantes, evitando jargões excessivos sem explicação.')">
+                                            + Turma Iniciante
+                                        </button>
+                                    </div>
+                                </div>
+                                <textarea name="instrucoes_extras" id="txtInstrucoesExtrasGuia" rows="3" class="form-control"
+                                          placeholder="Ex: Enfatize o diagnóstico diferencial, dê mais atenção à Parte 2, deixe os tópicos mais curtos para uma sessão de 90 minutos..."></textarea>
+                            </div>
+
+                            <!-- 5. Opções Avançadas (Layout do Assunto, Partes e Fontes) -->
+                            <div class="mb-4">
+                                <a class="small fw-semibold text-decoration-none" data-bs-toggle="collapse" href="#collapseAvancadoGuia">
+                                    <i class="fas fa-cog me-1"></i> Opções avançadas (layout do assunto, partes específicas e fontes PDF)
+                                </a>
+                                <div class="collapse mt-2" id="collapseAvancadoGuia">
+                                    <div class="p-3 bg-light rounded-3 border">
+                                        <div class="form-check form-switch mb-3">
+                                            <input class="form-check-input" type="checkbox" name="usar_layout_assunto" id="chkUsarLayoutAssunto" {% if problema.assunto.layoutGuiaTutor %}checked{% endif %}>
+                                            <label class="form-check-label small fw-semibold text-dark" for="chkUsarLayoutAssunto">
+                                                Considerar layout padrão cadastrado no Assunto ({{ problema.assunto.nome }})
+                                            </label>
+                                            {% if not problema.assunto.layoutGuiaTutor %}
+                                            <div class="text-muted" style="font-size: 0.72rem;">Este assunto ainda não possui texto em layoutGuiaTutor — a IA seguirá os blocos selecionados acima.</div>
+                                            {% endif %}
+                                        </div>
+
+                                        {% if partes_problema %}
+                                        <div class="mb-3">
+                                            <div class="small fw-bold text-dark mb-1">Partes do Problema a Considerar:</div>
+                                            <div class="d-flex flex-wrap gap-2">
+                                                {% for p in partes_problema %}
+                                                <label class="badge bg-white text-dark border p-2 d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+                                                    <input type="checkbox" name="partes_ids" value="{{ p.id }}" class="form-check-input m-0" checked>
+                                                    Parte {{ p.ordem }}
+                                                </label>
+                                                {% endfor %}
+                                            </div>
+                                        </div>
+                                        {% endif %}
+
+                                        {% if fontes_acessiveis %}
+                                        <div>
+                                            <div class="small fw-bold text-dark mb-1">Fontes PDF usadas como referência:</div>
+                                            <div class="border rounded bg-white p-2" style="max-height: 150px; overflow-y: auto;">
+                                                {% for f in fontes_acessiveis %}
+                                                <label class="d-flex align-items-center gap-2 small py-1 px-1 mb-0" style="cursor:pointer;">
+                                                    <input type="checkbox" name="fontes_ids" value="{{ f.id }}" class="form-check-input m-0" {% if f.id in fontes_problema_ids %}checked{% endif %}>
+                                                    <span class="text-truncate">{{ f.nome }}</span>
+                                                    {% if f.id in fontes_problema_ids %}<span class="badge bg-primary bg-opacity-10 text-primary ms-auto">Do Caso</span>{% endif %}
+                                                </label>
+                                                {% endfor %}
+                                            </div>
+                                        </div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end gap-2">
+                                <button type="submit" class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnExecutarGuiaIA">
+                                    <i class="fas fa-magic me-2"></i>
+                                    {% if guia_tutor %}Aplicar com IA no Guia{% else %}Gerar Guia do Tutor com IA{% endif %}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
-                <div class="card-footer">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <small class="text-muted">
-                            Gerado em: {{ guia_tutor.criado_em|date:"d/m/Y H:i" }}
-                        </small>
+            </div>
+            {% endif %}
+
+            <!-- Visualizador Rico do Guia do Tutor -->
+            {% if guia_tutor %}
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h5 class="mb-0 fw-bold text-dark">
+                        <i class="fas fa-book-open text-success me-2"></i>Guia do Tutor Renderizado
+                    </h5>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-xs btn-outline-secondary" onclick="window.print()">
+                            <i class="fas fa-print me-1"></i> Imprimir
+                        </button>
                         {% if pode_editar_assunto %}
-                        <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}">
-                            {% csrf_token %}
-                            <button type="submit" class="btn btn-warning btn-sm">
-                                <i class="fas fa-sync-alt"></i> Atualizar
-                            </button>
-                        </form>
+                        <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-xs btn-outline-primary fw-semibold">
+                            <i class="fas fa-edit me-1"></i> Editar Conteúdo
+                        </a>
                         {% endif %}
+                    </div>
+                </div>
+                <div class="card-body p-4 p-lg-5">
+                    <textarea id="rawGuiaMarkdown" class="d-none">{{ guia_tutor.conteudo }}</textarea>
+                    <div id="guiaRenderizado" class="guia-content">
+                        {{ guia_tutor.conteudo|linebreaks }}
                     </div>
                 </div>
             </div>
             {% else %}
-            <div class="card">
+            <div class="card border-0 shadow-sm">
                 <div class="card-body text-center py-5">
-                    <i class="fas fa-chalkboard-teacher fa-3x text-muted mb-3"></i>
-                    <h4>Guia do Tutor Não Gerado</h4>
-                    <p class="text-muted mb-4">
-                        O Guia do Tutor fornece orientações detalhadas para facilitar a discussão do caso com os alunos.
+                    <i class="fas fa-chalkboard-teacher fa-3x text-muted opacity-50 mb-3"></i>
+                    <h5 class="fw-bold text-dark">Guia do Tutor ainda não gerado</h5>
+                    <p class="text-muted small mb-0">
+                        Use o <strong>Estúdio acima</strong> para escolher estilo, seções e diretrizes personalizadas, ou clique em <strong>Escrever do Zero</strong> para redigir manualmente.
                     </p>
-                    {% if pode_editar_assunto %}
-                    <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-primary btn-lg">
-                            <i class="fas fa-robot"></i> Gerar Guia do Tutor com IA
-                        </button>
-                    </form>
-                    {% else %}
-                    <span class="badge bg-secondary px-3 py-2">Apenas o coordenador do assunto pode gerar o Guia do Tutor</span>
-                    {% endif %}
-                    <div class="mt-4">
-                        <small class="text-muted">
-                            O guia incluirá: interpretação de achados, aspectos fisiopatológicos, plano de cuidado e perguntas para discussão.
-                        </small>
-                    </div>
                 </div>
             </div>
             {% endif %}
@@ -157,59 +347,167 @@
     </div>
 </div>
 
+<!-- Modal de Carregamento -->
+<div class="modal fade" id="loadingModalGuia" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow-lg border-0">
+            <div class="modal-body text-center py-4">
+                <div class="spinner-border text-primary my-3" style="width: 3.2rem; height: 3.2rem; border-width: 0.35em;" role="status"></div>
+                <h5 class="mt-2 fw-bold text-dark">Gerando Guia do Tutor Personalizado</h5>
+                <p class="text-muted small px-3">A IA está montando as seções escolhidas com base nas partes do caso e nas suas diretrizes...</p>
+                <div class="progress mx-4 mt-3" style="height: 6px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script>
+function selecionarSecoesGuia(modo) {
+    document.querySelectorAll('.chk-secao-guia').forEach(chk => {
+        if (modo === 'todas') chk.checked = true;
+        else if (modo === 'nenhuma') chk.checked = false;
+        else chk.checked = chk.dataset.padrao === '1';
+    });
+}
+
+function adicionarChipGuia(texto) {
+    const area = document.getElementById('txtInstrucoesExtrasGuia');
+    if (!area) return;
+    const atual = area.value.trim();
+    area.value = atual ? `${atual}\n- ${texto}` : `- ${texto}`;
+    area.focus();
+}
+
+function copiarMarkdownGuia() {
+    const raw = document.getElementById('rawGuiaMarkdown')?.value || '';
+    if (!raw) return;
+    navigator.clipboard.writeText(raw).then(() => {
+        if (window.Swal) {
+            Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Guia copiado em Markdown!', showConfirmButton: false, timer: 2000 });
+        }
+    });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Renderiza Markdown limpo e monta o Índice (TOC) lateral
+    const rawEl = document.getElementById('rawGuiaMarkdown');
+    const targetEl = document.getElementById('guiaRenderizado');
+    if (rawEl && targetEl && typeof marked !== 'undefined') {
+        marked.setOptions({ breaks: true, gfm: true });
+        targetEl.innerHTML = marked.parse(rawEl.value || '');
+        targetEl.querySelectorAll('table').forEach(t => t.classList.add('table', 'table-bordered', 'table-sm', 'align-middle', 'my-3'));
+
+        // Constrói índice clicável com quebra de linha confortável e rolagem real
+        const headings = targetEl.querySelectorAll('h1, h2, h3');
+        const boxIndice = document.getElementById('boxIndiceGuia');
+        const listaIndice = document.getElementById('listaIndiceGuia');
+        const badgeQtd = document.getElementById('badgeQtdIndice');
+        if (headings.length > 0 && boxIndice && listaIndice) {
+            boxIndice.classList.remove('d-none');
+            if (badgeQtd) badgeQtd.textContent = `${headings.length} seções`;
+            listaIndice.innerHTML = '';
+            headings.forEach((h, idx) => {
+                const hid = `guia-sec-${idx}`;
+                h.id = hid;
+                const a = document.createElement('a');
+                a.href = `#${hid}`;
+                const levelClass = h.tagName === 'H3' ? 'guia-toc-h3' : 'guia-toc-h2';
+                a.className = `guia-toc-item ${levelClass}`;
+                a.textContent = (h.textContent || '').trim();
+                a.addEventListener('click', function() {
+                    listaIndice.querySelectorAll('.guia-toc-item').forEach(el => el.classList.remove('active'));
+                    this.classList.add('active');
+                });
+                listaIndice.appendChild(a);
+            });
+        }
+    }
+
+    const formStudio = document.getElementById('formStudioGuia');
+    if (formStudio) {
+        formStudio.addEventListener('submit', function() {
+            const btn = document.getElementById('btnExecutarGuiaIA');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Processando com IA...';
+            }
+            new bootstrap.Modal(document.getElementById('loadingModalGuia')).show();
+        });
+    }
+});
+</script>
+
 <style>
+.btn-xs { padding: 0.2rem 0.55rem; font-size: 0.76rem; border-radius: 0.35rem; }
+.card-radio-opt:has(input:checked),
+.card-check-opt:has(input:checked) {
+    border-color: #2c5aa0 !important;
+    background-color: #eff6ff !important;
+}
 .guia-content {
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-    line-height: 1.6;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.7;
+    color: #1f2937;
+    font-size: 0.96rem;
 }
-
-.guia-content h1,
-.guia-content h2,
-.guia-content h3,
-.guia-content h4 {
-    color: #2c3e50;
-    margin-top: 1.5rem;
-    margin-bottom: 1rem;
+.guia-content h1, .guia-content h2, .guia-content h3, .guia-content h4 {
+    color: #1e3d72;
+    font-weight: 700;
+    margin-top: 1.6rem;
+    margin-bottom: 0.75rem;
+    scroll-margin-top: 90px;
 }
-
-.guia-content h1 {
-    border-bottom: 2px solid #3498db;
-    padding-bottom: 0.5rem;
+.guia-toc-list {
+    display: block;
+    max-height: 55vh;
+    overflow-y: auto;
+    padding: 0.25rem;
 }
-
-.guia-content h2 {
-    border-left: 4px solid #2ecc71;
-    padding-left: 1rem;
+.guia-toc-item {
+    display: block;
+    padding: 0.48rem 0.75rem;
+    margin-bottom: 0.2rem;
+    border-radius: 8px;
+    text-decoration: none;
+    line-height: 1.4;
+    white-space: normal;
+    word-break: break-word;
+    font-size: 0.86rem;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
-
-.guia-content h3 {
-    color: #34495e;
+.guia-toc-h2 {
+    font-weight: 600;
+    color: #1e293b;
+    border-left: 3px solid transparent;
 }
-
-.guia-content ul, 
-.guia-content ol {
-    padding-left: 1.5rem;
+.guia-toc-h3 {
+    padding-left: 1.4rem;
+    font-weight: 400;
+    font-size: 0.82rem;
+    color: #475569;
+    border-left: 3px solid transparent;
 }
-
-.guia-content li {
-    margin-bottom: 0.5rem;
+.guia-toc-item:hover {
+    background-color: #f1f5f9;
+    color: #1e3d72;
 }
-
-.guia-content strong {
-    color: #2980b9;
+.guia-toc-item.active {
+    background-color: #eff6ff;
+    color: #1e3d72;
+    border-left-color: #2c5aa0;
+    font-weight: 600;
 }
-
-.guia-content .emoji {
-    font-size: 1.1em;
-    margin-right: 0.3em;
-}
-
-/* Estilo para as seções principais */
-.guia-content > h2:first-of-type {
-    background-color: #f8f9fa;
-    padding: 1rem;
-    border-radius: 0.375rem;
-    border-left: 4px solid #e74c3c;
+.guia-content h1 { font-size: 1.5rem; border-bottom: 2px solid #2c5aa0; padding-bottom: 0.4rem; }
+.guia-content h2 { font-size: 1.25rem; border-left: 4px solid #28a745; padding-left: 0.75rem; background: #f8fafc; padding-top: 0.35rem; padding-bottom: 0.35rem; border-radius: 0 6px 6px 0; }
+.guia-content h3 { font-size: 1.08rem; color: #334155; }
+.guia-content ul, .guia-content ol { padding-left: 1.5rem; margin-bottom: 1rem; }
+.guia-content li { margin-bottom: 0.4rem; }
+.guia-content blockquote { border-left: 4px solid #cbd5e1; padding: 0.5rem 1rem; background: #f8fafc; color: #475569; border-radius: 0 6px 6px 0; }
+@media print {
+    #collapseStudioGuia, .btn, .sidebar, header { display: none !important; }
 }
 </style>
 {% endblock %}

@@ -1405,12 +1405,15 @@ def temaDelete(request, pk):
 
 @login_required
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def solicitarFeedback(request, problema_id):
     """
     View para solicitar feedback de um especialista para um problema inteiro
     """
     problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores do caso podem solicitar feedback.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
     
     especialistas = User.objects.filter(
         is_active=True,
@@ -1460,6 +1463,9 @@ def visualizarFeedbacksProblema(request, problema_id):
     View para visualizar todos os feedbacks de um problema específico
     """
     problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores do caso podem solicitar feedback.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
     
     if not (request.user == problema.tema.usuario or 
             problema.feedbacks.filter(especialista=request.user).exists()):
@@ -1482,6 +1488,9 @@ def visualizarFeedbacksParte(request, problema_id, parte_ordem):
     View para visualizar todos os feedbacks de uma parte específica
     """
     problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores do caso podem solicitar feedback.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
     parte = get_object_or_404(Parte, problema=problema, ordem=parte_ordem)
     
     # Verificar permissão - autor do problema ou especialista que deu feedback
@@ -1501,18 +1510,19 @@ def visualizarFeedbacksParte(request, problema_id, parte_ordem):
 
 @login_required
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def marcarFeedbackUtilizado(request, feedback_id):
     feedback = get_object_or_404(
         FeedbackEspecialista.objects.select_related(
             'problema__tema',
+            'problema__assunto',
             'pergunta'
         ),
         id=feedback_id
     )
     
     if feedback.tipo == 'problema':
-        if not request.user == feedback.problema.tema.usuario:
+        if not feedback.problema.pode_editar(request.user):
             return HttpResponseForbidden("Você não tem permissão para marcar este feedback como utilizado.")
     else:
         prova = Prova.objects.filter(perguntas=feedback.pergunta, user=request.user).first()
@@ -1536,12 +1546,12 @@ def marcarFeedbackUtilizado(request, feedback_id):
 
 @login_required
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def responderFeedback(request, feedback_id):
     feedback = get_object_or_404(FeedbackEspecialista, id=feedback_id)
     
     if feedback.tipo == 'problema':
-        if not request.user == feedback.problema.tema.usuario:
+        if not feedback.problema.pode_editar(request.user):
             return HttpResponseForbidden("Você não tem permissão para responder este feedback.")
     else:
         prova = feedback.pergunta.prova_set.first()
@@ -2683,17 +2693,17 @@ def corrigirProvaAluno(request, prova_aluno_id):
 @login_required
 @require_POST
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def editarParte(request, parte_id):
     """Edita manualmente uma parte do problema via AJAX"""
     try:
         parte = get_object_or_404(Parte, id=parte_id)
         
-        # Verificar se o usuário é o coordenador do assunto do problema
-        if not parte.problema.assunto.pode_editar(request.user):
+        # Verificar se o usuário é o criador ou editor autorizado do caso
+        if not parte.problema.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode editar esta parte.'
+                'message': 'Acesso somente leitura: apenas o criador ou editores autorizados podem editar esta parte.'
             }, status=403)
         
         novo_enunciado = request.POST.get('enunciado', '').strip()
@@ -2723,17 +2733,17 @@ def editarParte(request, parte_id):
 @login_required
 @require_POST
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def adicionarMidiaParte(request, parte_id):
     """Adiciona uma mídia a uma parte do problema"""
     try:
         parte = get_object_or_404(Parte, id=parte_id)
         
-        # Verificar se o usuário é o coordenador do assunto do problema
-        if not parte.problema.assunto.pode_editar(request.user):
+        # Verificar se o usuário é o criador ou editor autorizado do caso
+        if not parte.problema.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode adicionar mídias a esta parte.'
+                'message': 'Acesso somente leitura: apenas o criador ou editores autorizados podem adicionar mídias a esta parte.'
             }, status=403)
         
         arquivo = request.FILES.get('arquivo')
@@ -2787,17 +2797,17 @@ def adicionarMidiaParte(request, parte_id):
 @login_required
 @require_POST
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def excluirMidiaParte(request, midia_id):
     """Exclui uma mídia de uma parte"""
     try:
         midia = get_object_or_404(MidiaParte, id=midia_id)
         
-        # Verificar se o usuário é o coordenador do assunto do problema
-        if not midia.parte.problema.assunto.pode_editar(request.user):
+        # Verificar se o usuário é o criador ou editor autorizado do caso
+        if not midia.parte.problema.pode_editar(request.user):
             return JsonResponse({
                 'status': 'error', 
-                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode excluir esta mídia.'
+                'message': 'Acesso somente leitura: apenas o criador ou editores autorizados podem excluir esta mídia.'
             }, status=403)
         
         midia.delete()
@@ -3508,13 +3518,16 @@ def deletarObjetivo(request, pk):
 @login_required
 @require_POST
 @acesso_mimir_requerido
-@grupo_requerido('Professor')
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
 def exportarProblemaComoFonte(request, problema_id):
     problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores do caso podem solicitar feedback.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
     
-    # Validação de segurança: somente o coordenador do assunto pode exportar como fonte do problema
-    if not problema.assunto.pode_editar(request.user):
-        messages.error(request, "Acesso somente leitura: apenas o coordenador do assunto pode exportar este problema como fonte.")
+    # Validação de segurança: criador ou editores autorizados do caso podem exportar como fonte
+    if not problema.pode_editar(request.user):
+        messages.error(request, "Acesso somente leitura: apenas o criador ou editores autorizados podem exportar este problema como fonte.")
         return redirect('mimir:problemaDetail', pk=problema.id)
         
     # Construção do texto estruturado
@@ -3622,6 +3635,9 @@ def problemaSessaoAluno(request, grupo_id, problema_id):
     """Interface do aluno onde ele lê apenas o que foi liberado e adiciona perguntas."""
     grupo = get_object_or_404(PequenoGrupo, id=grupo_id)
     problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores do caso podem solicitar feedback.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
     
     if request.user not in grupo.alunos.all() and request.user != grupo.tutor:
         return redirect('mimir:acessoNegado')
@@ -3752,7 +3768,7 @@ def dashboard_unificado(request):
     if is_professor:
         assuntos_acessiveis_user = Assunto.para_usuario(user)
         context['fontes_ativas'] = Fontes.acessiveis_para(user).count()
-        context['problemas_criados'] = Problema.objects.filter(assunto__in=assuntos_acessiveis_user).count()
+        context['problemas_criados'] = Problema.para_usuario(user).count()
         context['questoes_geradas'] = Pergunta.objects.filter(assunto__in=assuntos_acessiveis_user).count()
         context['provas_criadas'] = Prova.objects.filter(Q(user=user) | Q(assunto__in=assuntos_acessiveis_user)).distinct().count()
         context['assuntos_acessiveis_count'] = assuntos_acessiveis_user.count()
@@ -4523,9 +4539,9 @@ def restaurarVersaoParte(request, historico_id):
         historico = get_object_or_404(HistoricoParte, id=historico_id)
         parte = historico.parte
         
-        # Verificar se o usuário tem permissão (Coordenador do assunto)
-        if not parte.problema.assunto.pode_editar(request.user):
-            return JsonResponse({'status': 'error', 'message': 'Acesso somente leitura. Apenas o coordenador do assunto pode restaurar versões.'}, status=403)
+        # Verificar se o usuário tem permissão (Criador ou Editor autorizado do caso)
+        if not parte.problema.pode_editar(request.user):
+            return JsonResponse({'status': 'error', 'message': 'Acesso somente leitura. Apenas o criador ou editores autorizados podem restaurar versões.'}, status=403)
 
         # Guarda a versão que estava na tela AGORA no histórico antes de a perder
         if parte.enunciado != historico.enunciado:
@@ -4547,6 +4563,87 @@ def restaurarVersaoParte(request, historico_id):
         
     except Exception as e:
         return JsonResponse({'status': 'error', 'message': f'Erro: {str(e)}'}, status=500)
+
+
+@login_required
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
+def gerenciarEditoresProblema(request, problema_id):
+    """Permite ao criador do caso (ou coordenador do assunto) adicionar ou remover editores do caso."""
+    problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.is_criador(request.user):
+        messages.error(request, 'Apenas o criador do caso (ou coordenador do assunto) pode gerenciar os editores.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
+
+    acao = (request.POST.get('acao') or 'adicionar').strip().lower()
+    if acao == 'remover':
+        uid = request.POST.get('usuario_id')
+        if uid and str(uid).isdigit():
+            usuario = get_object_or_404(User, id=int(uid))
+            problema.editores.remove(usuario)
+            messages.success(
+                request,
+                f'Editor "{usuario.get_full_name() or usuario.username}" removido do caso.'
+            )
+        return redirect('mimir:problemaDetail', pk=problema.id)
+
+    usuarios_ids = [int(uid) for uid in request.POST.getlist('editores_ids') if str(uid).isdigit()]
+    if not usuarios_ids:
+        messages.warning(request, 'Selecione ao menos um usuário para adicionar como editor do caso.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
+
+    excluir_ids = [uid for uid in (problema.criador_id, problema.assunto.user_id if problema.assunto_id else None) if uid]
+    novos_editores = User.objects.filter(id__in=usuarios_ids, is_active=True).exclude(id__in=excluir_ids)
+    adicionados = 0
+    for editor in novos_editores:
+        problema.editores.add(editor)
+        adicionados += 1
+
+    if adicionados > 0:
+        messages.success(
+            request,
+            f'{adicionados} editor(es) adicionado(s) ao caso "{problema.titulo}". Agora eles podem alterar dados, partes, mídias e o Guia do Tutor.'
+        )
+    return redirect('mimir:problemaDetail', pk=problema.id)
+
+
+@login_required
+@require_POST
+@acesso_mimir_requerido
+@grupo_requerido('Professor', 'Tutor', 'Coordenador', 'Especialista')
+def editarDadosProblema(request, problema_id):
+    """Permite ao criador ou editores autorizados alterar os dados gerais do caso (títulos, data e objetivos)."""
+    from django.utils.dateparse import parse_datetime
+    problema = get_object_or_404(Problema, id=problema_id)
+    if not problema.pode_editar(request.user):
+        messages.error(request, 'Acesso somente leitura: apenas o criador ou editores autorizados podem alterar os dados deste caso.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
+
+    titulo = (request.POST.get('titulo') or '').strip()
+    titulo_apresentacao = (request.POST.get('titulo_apresentacao') or '').strip() or None
+    data_str = (request.POST.get('data_aplicacao') or '').strip()
+    objetivos_ids = [int(oid) for oid in request.POST.getlist('objetivos_ids') if str(oid).isdigit()]
+
+    if not titulo:
+        messages.error(request, 'O título do caso não pode ficar vazio.')
+        return redirect('mimir:problemaDetail', pk=problema.id)
+
+    problema.titulo = titulo
+    problema.titulo_apresentacao = titulo_apresentacao
+    if data_str:
+        dt = parse_datetime(data_str)
+        if dt is not None:
+            if timezone.is_naive(dt):
+                dt = timezone.make_aware(dt, timezone.get_current_timezone())
+            problema.dataAplicacao = dt
+    problema.save()
+
+    if objetivos_ids:
+        problema.objetivos.set(ObjetivosAprendizagem.objects.filter(id__in=objetivos_ids))
+
+    messages.success(request, 'Dados do caso atualizados com sucesso!')
+    return redirect('mimir:problemaDetail', pk=problema.id)
 
 
 # ==============================================================================

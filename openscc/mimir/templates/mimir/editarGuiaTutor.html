@@ -1,119 +1,205 @@
 {% extends "mimirBase.html" %}
 
 {% block mainContent %}
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1>
-            <i class="fas fa-edit"></i>
-            Editar Guia do Tutor
-        </h1>
+<div class="container-fluid px-4 py-4 mb-5">
+    <!-- Cabeçalho -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom gap-3">
         <div>
-            <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}" class="btn btn-outline-secondary me-2">
-                <i class="fas fa-times"></i> Cancelar
+            <span class="badge bg-warning bg-opacity-25 text-dark border border-warning px-3 py-1 mb-1 fw-semibold">
+                <i class="fas fa-pen-nib me-1"></i> Editor Interativo do Guia do Tutor
+            </span>
+            <h2 class="fw-bold text-dark mb-0">{{ problema.titulo }}</h2>
+            <p class="text-muted small mb-0">Edite em Markdown com pré-visualização em tempo real ou peça ajustes rápidos à IA sem perder suas mudanças.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}" class="btn btn-outline-secondary btn-sm">
+                <i class="fas fa-arrow-left me-1"></i> Voltar ao Guia
+            </a>
+            <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}?configurar=1" class="btn btn-outline-primary btn-sm fw-semibold">
+                <i class="fas fa-sliders-h me-1"></i> Estúdio IA Completo
             </a>
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-md-12">
-            <div class="card">
-                <div class="card-header bg-warning text-dark">
-                    <h5 class="card-title mb-0">
-                        <i class="fas fa-chalkboard-teacher"></i>
-                        Editando Guia do Tutor - {{ problema.titulo }}
-                    </h5>
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show shadow-sm mb-3" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <!-- Barra Rápida de Assistente IA no Editor -->
+    <div class="card border-0 shadow-sm mb-4 bg-primary bg-opacity-10 border-start border-4 border-primary">
+        <div class="card-body py-3 px-4">
+            <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}" id="formAssistenteEditor" class="row g-2 align-items-center">
+                {% csrf_token %}
+                <input type="hidden" name="config_avancada" value="1">
+                <input type="hidden" name="redirect_to" value="editar">
+                <div class="col-md-2">
+                    <select name="modo_geracao" class="form-select form-select-sm fw-semibold">
+                        <option value="refinar">✨ Refinar Guia</option>
+                        <option value="complementar">➕ Anexar Seção</option>
+                    </select>
                 </div>
-                <div class="card-body">
-                    <form method="post">
-                        {% csrf_token %}
-                        
-                        <div class="mb-3">
-                            <label for="{{ form.conteudo.id_for_label }}" class="form-label">
-                                <strong>Conteúdo do Guia:</strong>
-                            </label>
+                <div class="col-md-7">
+                    <input type="text" name="instrucoes_extras" class="form-control form-control-sm"
+                           placeholder="Ex: Deixe as perguntas norteadoras mais curtas / Adicione uma rubrica de avaliação em tabela..." required>
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold" id="btnAssistenteEditor">
+                        <i class="fas fa-magic me-1"></i> Aplicar Ajuste com IA
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Editor Split-Screen + Toolbar -->
+    <form method="post" id="formEditarGuia">
+        {% csrf_token %}
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-2 px-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <!-- Toolbar Markdown -->
+                <div class="d-flex flex-wrap gap-1 align-items-center">
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('## ', '')" title="Título Seção"><strong>H2</strong></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('### ', '')" title="Subtítulo">H3</button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('**', '**')" title="Negrito"><i class="fas fa-bold"></i></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('*', '*')" title="Itálico"><i class="fas fa-italic"></i></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('\n- ', '')" title="Lista"><i class="fas fa-list-ul"></i></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('\n- [ ] ', '')" title="Checklist"><i class="fas fa-tasks"></i></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirMd('\n> ', '')" title="Citação"><i class="fas fa-quote-left"></i></button>
+                    <button type="button" class="btn btn-xs btn-light border" onclick="inserirTabelaMd()" title="Tabela"><i class="fas fa-table"></i> Tabela</button>
+                    <button type="button" class="btn btn-xs btn-outline-primary" onclick="inserirBlocoPerguntas()" title="Bloco de Perguntas">+ Perguntas</button>
+                </div>
+
+                <!-- Alternador de Visualização -->
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-outline-secondary active" id="btnViewSplit" onclick="mudarModoView('split')">Dividido</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btnViewEdit" onclick="mudarModoView('edit')">Editor</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btnViewPreview" onclick="mudarModoView('preview')">Prévia</button>
+                </div>
+            </div>
+
+            <div class="card-body p-0">
+                <div class="row g-0">
+                    <div class="col-lg-6 border-end" id="paneEditor">
+                        <div class="p-3">
                             {{ form.conteudo }}
                             {% if form.conteudo.errors %}
-                                <div class="text-danger mt-1">
-                                    {% for error in form.conteudo.errors %}
-                                        {{ error }}
-                                    {% endfor %}
-                                </div>
+                                <div class="text-danger small mt-1">{{ form.conteudo.errors|striptags }}</div>
                             {% endif %}
-                            <div class="form-text">
-                                Você pode editar livremente o conteúdo do guia. Use formatação Markdown para melhor apresentação.
-                            </div>
                         </div>
-                        
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <button type="submit" class="btn btn-success">
-                                    <i class="fas fa-save"></i> Salvar Alterações
-                                </button>
-                                <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}" class="btn btn-outline-secondary ms-2">
-                                    <i class="fas fa-times"></i> Cancelar
-                                </a>
-                            </div>
-                            <div>
-                                <a href="{% url 'mimir:atualizarGuiaTutor' problema.pk %}" class="btn btn-outline-warning me-2">
-                                    <i class="fas fa-sync-alt"></i> Regenerar com IA
-                                </a>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-                <div class="card-footer">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <small class="text-muted">
-                                <i class="fas fa-info-circle"></i>
-                                <strong>Dicas de formatação:</strong>
-                            </small>
-                            <ul class="small text-muted mb-0">
-                                <li>Use # para títulos (## para subtítulos)</li>
-                                <li>Use **texto** para negrito</li>
-                                <li>Use *texto* para itálico</li>
-                                <li>Use - ou * para listas</li>
-                                <li>Use > para citações</li>
-                            </ul>
-                        </div>
-                        <div class="col-md-6 text-end">
-                            <small class="text-muted">
-                                Última atualização: {{ guia_tutor.atualizado_em|date:"d/m/Y H:i" }}
-                            </small>
-                        </div>
+                    </div>
+                    <div class="col-lg-6 bg-light" id="panePreview">
+                        <div class="p-4 guia-preview" id="previewMarkdown"></div>
                     </div>
                 </div>
             </div>
+
+            <div class="card-footer bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <small class="text-muted" id="contadorPalavrasGuia">0 palavras</small>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}" class="btn btn-outline-secondary">Cancelar</a>
+                    <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm">
+                        <i class="fas fa-save me-1"></i> Salvar Alterações
+                    </button>
+                </div>
+            </div>
         </div>
-    </div>
+    </form>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script>
+const textareaEl = document.getElementById('{{ form.conteudo.id_for_label }}') || document.querySelector('textarea[name="conteudo"]');
+const previewEl = document.getElementById('previewMarkdown');
+
+function atualizarPrevia() {
+    if (!textareaEl || !previewEl) return;
+    const texto = textareaEl.value || '';
+    if (typeof marked !== 'undefined') {
+        marked.setOptions({ breaks: true, gfm: true });
+        previewEl.innerHTML = marked.parse(texto);
+        previewEl.querySelectorAll('table').forEach(t => t.classList.add('table', 'table-bordered', 'table-sm', 'my-2'));
+    } else {
+        previewEl.textContent = texto;
+    }
+    const palavras = texto.trim() ? texto.trim().split(/\s+/).length : 0;
+    const minLeitura = Math.max(1, Math.round(palavras / 180));
+    const cont = document.getElementById('contadorPalavrasGuia');
+    if (cont) cont.textContent = `${palavras} palavra(s) • ~${minLeitura} min de leitura`;
+}
+
+function inserirMd(prefixo, sufixo) {
+    if (!textareaEl) return;
+    const start = textareaEl.selectionStart;
+    const end = textareaEl.selectionEnd;
+    const sel = textareaEl.value.substring(start, end) || 'texto';
+    textareaEl.value = textareaEl.value.substring(0, start) + prefixo + sel + sufixo + textareaEl.value.substring(end);
+    textareaEl.focus();
+    textareaEl.setSelectionRange(start + prefixo.length, start + prefixo.length + sel.length);
+    atualizarPrevia();
+}
+
+function inserirTabelaMd() {
+    inserirMd('\n| Critério | Insuficiente | Adequado | Excelente |\n|---|---|---|---|\n| Participação | ... | ... | ... |\n', '');
+}
+
+function inserirBlocoPerguntas() {
+    inserirMd('\n## Perguntas Norteadoras para Mediação\n- O que nos dados apresentados chama mais atenção inicialmente?\n- Quais hipóteses explicam melhor esse cenário e por quê?\n- Que informações adicionais precisamos investigar?\n', '');
+}
+
+function mudarModoView(modo) {
+    const pEdit = document.getElementById('paneEditor');
+    const pPrev = document.getElementById('panePreview');
+    ['btnViewSplit', 'btnViewEdit', 'btnViewPreview'].forEach(id => document.getElementById(id)?.classList.remove('active'));
+
+    if (modo === 'edit') {
+        pEdit.className = 'col-12';
+        pPrev.className = 'd-none';
+        document.getElementById('btnViewEdit')?.classList.add('active');
+    } else if (modo === 'preview') {
+        pEdit.className = 'd-none';
+        pPrev.className = 'col-12 bg-light';
+        document.getElementById('btnViewPreview')?.classList.add('active');
+    } else {
+        pEdit.className = 'col-lg-6 border-end';
+        pPrev.className = 'col-lg-6 bg-light';
+        document.getElementById('btnViewSplit')?.classList.add('active');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (textareaEl) {
+        textareaEl.style.minHeight = '560px';
+        textareaEl.addEventListener('input', atualizarPrevia);
+        atualizarPrevia();
+    }
+    const formIA = document.getElementById('formAssistenteEditor');
+    if (formIA) {
+        formIA.addEventListener('submit', function() {
+            const btn = document.getElementById('btnAssistenteEditor');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Refinando...';
+            }
+        });
+    }
+});
+</script>
+
 <style>
-.CodeMirror {
-    height: 500px;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-}
-
+.btn-xs { padding: 0.2rem 0.55rem; font-size: 0.76rem; border-radius: 0.35rem; }
 .guia-preview {
-    background-color: #f8f9fa;
-    border: 1px solid #dee2e6;
-    border-radius: 4px;
-    padding: 15px;
-    height: 500px;
+    min-height: 560px;
+    max-height: 75vh;
     overflow-y: auto;
+    line-height: 1.65;
+    font-size: 0.94rem;
 }
-
-.guia-preview h1,
-.guia-preview h2,
-.guia-preview h3 {
-    color: #2c3e50;
-    margin-top: 1rem;
-    margin-bottom: 0.5rem;
-}
-
-.guia-preview strong {
-    color: #2980b9;
-}
+.guia-preview h1, .guia-preview h2, .guia-preview h3 { color: #1e3d72; font-weight: 700; margin-top: 1.25rem; }
+.guia-preview h2 { border-left: 4px solid #28a745; padding-left: 0.65rem; font-size: 1.18rem; }
 </style>
 {% endblock %}
