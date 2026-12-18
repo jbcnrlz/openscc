@@ -234,23 +234,118 @@ Sua tarefa é analisar o RASCUNHO DO PROJETO ATUAL e prever sua probabilidade de
 """
     return ChatPromptTemplate.from_template(template), parser
 
-guia_tutor_template = ChatPromptTemplate.from_messages([
-    ("system", "Você é um especialista em criação de materiais educacionais."),
-    ("human", """Com base no problema abaixo, gere um GUIA DO TUTOR detalhado seguindo EXATAMENTE a estrutura fornecida:
-# TÍTULO DO PROBLEMA: {titulo}
-TEMA: {tema}
-ASSUNTO: {assunto}
-OBJETIVOS DE APRENDIZAGEM: {objetivos}
+SECOES_GUIA_TUTOR = [
+    {
+        "codigo": "visao_geral",
+        "titulo": "Visão Geral & Mapa de Objetivos",
+        "resumo": "Síntese executiva do caso, competências mobilizadas e alinhamento direto com cada objetivo de aprendizagem.",
+        "padrao": True,
+        "instrucao": "Apresente uma síntese executiva do caso e mapeie explicitamente como cada objetivo de aprendizagem aparece no problema.",
+    },
+    {
+        "codigo": "analise_por_parte",
+        "titulo": "Análise e Gabarito Comentado por Parte",
+        "resumo": "Destrincha Parte 1, Parte 2, ..., Parte N com pistas-chave, interpretação dos dados e conclusões esperadas.",
+        "padrao": True,
+        "instrucao": "Para cada parte do problema (Parte 1, Parte 2, ...), destaque os gatilhos principais, a interpretação técnica/científica esperada e o que o grupo deve concluir antes de avançar.",
+    },
+    {
+        "codigo": "perguntas_mediacao",
+        "titulo": "Perguntas Norteadoras (Mediação Socrática)",
+        "resumo": "Perguntas prontas para o tutor destravar discussões sem entregar a resposta pronta.",
+        "padrao": True,
+        "instrucao": "Liste perguntas disparadoras e de aprofundamento organizadas por momento da sessão para o tutor estimular o raciocínio crítico sem dar respostas prontas.",
+    },
+    {
+        "codigo": "hipoteses_erros",
+        "titulo": "Hipóteses, Conceitos-Chave & Erros Comuns",
+        "resumo": "Conceitos obrigatórios que precisam emergir e armadilhas/equívocos frequentes dos estudantes.",
+        "padrao": True,
+        "instrucao": "Apresente as hipóteses esperadas, conceitos fundamentais e uma lista de erros comuns/equívocos dos alunos com sugestões de como o tutor deve redirecionar.",
+    },
+    {
+        "codigo": "cronograma_sessao",
+        "titulo": "Roteiro e Gestão de Tempo da Sessão",
+        "resumo": "Sugestão prática de condução dos 7 passos PBL na sessão de abertura e na sessão de fechamento.",
+        "padrao": False,
+        "instrucao": "Forneça um roteiro prático com divisão sugerida de tempo para a sessão de abertura (brainstorming e questões de aprendizagem) e para a sessão de fechamento/síntese.",
+    },
+    {
+        "codigo": "rubrica_avaliacao",
+        "titulo": "Critérios & Rubrica Formativa do Grupo",
+        "resumo": "Tabela objetiva de indicadores para avaliar participação, fundamentação e síntese dos alunos.",
+        "padrao": False,
+        "instrucao": "Crie uma tabela Markdown com critérios práticos (Insuficiente / Adequado / Excelente) para o tutor avaliar a qualidade da discussão e o domínio dos objetivos.",
+    },
+    {
+        "codigo": "referencias_estudo",
+        "titulo": "Tópicos de Estudo & Referências",
+        "resumo": "Temas sugeridos para estudo individual entre sessões e indicações baseadas nas fontes.",
+        "padrao": False,
+        "instrucao": "Indique tópicos claros de estudo autodirigido (Learning Issues) e referências/capítulos das fontes fornecidas (ou bibliografia clássica da área).",
+    },
+]
 
-# TEXTO COMPLETO DO PROBLEMA:
+ESTILOS_GUIA_TUTOR = {
+    "enxuto": {
+        "titulo": "Enxuto (Checklist de Sala)",
+        "descricao": "Direto ao ponto, em tópicos objetivos e escaneáveis para consulta rápida durante a tutoria.",
+        "diretriz": "Use linguagem altamente objetiva, direta e escaneável em bullet points curtos, negrito nos termos-chave e tabelas compactas para consulta rápida durante a aula.",
+    },
+    "equilibrado": {
+        "titulo": "Equilibrado (Didático Padrão)",
+        "descricao": "Combina clareza prática com explicações conceituais bem fundamentadas.",
+        "diretriz": "Equilibre objetividade prática para condução da sessão com explicações conceituais claras, exemplos e boa estrutura visual em Markdown.",
+    },
+    "aprofundado": {
+        "titulo": "Aprofundado (Acadêmico Completo)",
+        "descricao": "Análise técnica detalhada, mecanismos aprofundados e rigor bibliográfico.",
+        "diretriz": "Desenvolva explicações técnicas/científicas aprofundadas, correlacionando mecanismos, evidências das fontes e nuances avançadas de cada objetivo.",
+    },
+    "socratico": {
+        "titulo": "Foco em Mediação Socrática",
+        "descricao": "Prioriza estratégias de facilitação, perguntas-chave e condução de debates.",
+        "diretriz": "Priorize técnicas de facilitação PBL: para cada tópico, forneça perguntas socráticas progressivas, pistas graduais e estratégias para engajar grupos quietos ou dispersos.",
+    },
+}
+
+guia_tutor_template = ChatPromptTemplate.from_messages([
+    (
+        "system",
+        "Você é um especialista sênior em Aprendizagem Baseada em Problemas (PBL) e design instrucional. "
+        "Produza um Guia do Tutor em Markdown limpo, bem estruturado (usando ##, ###, listas, negrito e tabelas quando útil), "
+        "pronto para uso prático por docentes em sala de aula. Responda exclusivamente com o conteúdo do guia em Markdown, sem preâmbulos."
+    ),
+    (
+        "human",
+        """# DADOS DO PROBLEMA PBL
+- **Título:** {titulo}
+- **Tema:** {tema}
+- **Assunto / Disciplina:** {assunto}
+- **Objetivos de Aprendizagem:** {objetivos}
+
+# TEXTO COMPLETO DO PROBLEMA
 {texto_problema}
 
-# FONTES DE REFERÊNCIA:
+# FONTES DE REFERÊNCIA
 {fontes_info}
 
---- ESTRUTURA DO GUIA DO TUTOR ---
+# ESTILO E PROFUNDIDADE DESEJADOS
+{diretriz_estilo}
+
+# ESTRUTURA E SEÇÕES SOLICITADAS
+{estrutura_solicitada}
+
+# DIRETRIZES DO ASSUNTO / LAYOUT PADRÃO (SE APLICÁVEL)
 {instrucoesGuia}
-""")
+
+# INSTRUÇÕES PERSONALIZADAS DO DOCENTE
+{instrucoes_extras}
+
+# MODO DE EXECUÇÃO E CONTEÚDO ATUAL
+{bloco_modo}
+"""
+    ),
 ])
 
 regerar_parte_template = ChatPromptTemplate.from_messages([
@@ -562,29 +657,76 @@ def getQuestionsFromSource(file_path, qtPerguntas, infoExtras, user=None, assunt
 # ==========================================
 # OUTRAS FUNÇÕES DE ROTEAMENTO (Mantidas inalteradas)
 # ==========================================
-def criarPromptGuiaTutor(titulo, tema, assunto, objetivos, texto_problema, fontes_info, instrucoesGuia):
+def criarPromptGuiaTutor(
+    titulo,
+    tema,
+    assunto,
+    objetivos,
+    texto_problema,
+    fontes_info="",
+    instrucoesGuia="",
+    secoes_selecionadas=None,
+    estilo="equilibrado",
+    instrucoes_extras="",
+    modo_geracao="novo",
+    conteudo_atual="",
+    user=None,
+):
+    """
+    Gera, refina ou complementa um Guia do Tutor de forma flexível e modular,
+    registrando automaticamente o uso no LLMLog.
+    """
+    estilo_cfg = ESTILOS_GUIA_TUTOR.get(estilo) or ESTILOS_GUIA_TUTOR["equilibrado"]
+    diretriz_estilo = f"{estilo_cfg['titulo']}: {estilo_cfg['diretriz']}"
+
+    mapa_secoes = {s["codigo"]: s for s in SECOES_GUIA_TUTOR}
+    if secoes_selecionadas:
+        codigos_validos = [c for c in secoes_selecionadas if c in mapa_secoes]
+    else:
+        codigos_validos = [s["codigo"] for s in SECOES_GUIA_TUTOR if s["padrao"]]
+
+    if codigos_validos:
+        linhas_sec = [
+            f"- **{mapa_secoes[c]['titulo']}**: {mapa_secoes[c]['instrucao']}"
+            for c in codigos_validos
+        ]
+        estrutura_solicitada = "\n".join(linhas_sec)
+    else:
+        estrutura_solicitada = "Organize o guia livremente de forma didática, clara e prática em seções Markdown."
+
+    modo_norm = (modo_geracao or "novo").strip().lower()
+    if modo_norm == "refinar" and (conteudo_atual or "").strip():
+        bloco_modo = (
+            "MODO REFINAMENTO: Aprimore o guia atual abaixo aplicando as diretrizes, estilo e instruções personalizadas do docente. "
+            "Preserve as boas contribuições e edições manuais do professor onde não houver pedido de alteração, retornando o guia completo atualizado.\n\n"
+            f"--- GUIA ATUAL ---\n{conteudo_atual}"
+        )
+    elif modo_norm == "complementar" and (conteudo_atual or "").strip():
+        bloco_modo = (
+            "MODO COMPLEMENTO: O docente já possui o guia abaixo e deseja ADICIONAR apenas novo conteúdo/seções solicitadas sem repetir o que já existe. "
+            "Gere SOMENTE as novas seções/complementos em Markdown prontos para serem anexados ao final do guia existente.\n\n"
+            f"--- GUIA ATUAL (REFERÊNCIA PARA NÃO REPETIR) ---\n{conteudo_atual}"
+        )
+    else:
+        bloco_modo = "MODO NOVO GUIA: Gere o Guia do Tutor completo do zero seguindo a estrutura e estilo solicitados."
+
     chain = guia_tutor_template | get_llm()
-    response = chain.invoke({
-        "titulo": titulo, "tema": tema, "assunto": assunto,
-        "objetivos": ", ".join(objetivos), "texto_problema": texto_problema,
-        "fontes_info": fontes_info, "instrucoesGuia": instrucoesGuia
-    })
-    conteudo = response.content
-    try:
-        if isinstance(conteudo, list) and len(conteudo) > 0:
-            if isinstance(conteudo[0], dict) and 'text' in conteudo[0]:
-                return conteudo[0]['text']
-        elif isinstance(conteudo, str) and conteudo.strip().startswith('['):
-            try:
-                dados = json.loads(conteudo)
-            except json.JSONDecodeError:
-                dados = ast.literal_eval(conteudo)
-            if isinstance(dados, list) and len(dados) > 0 and isinstance(dados[0], dict) and 'text' in dados[0]:
-                return dados[0]['text']
-    except Exception as e:
-        import logging
-        logging.error(f"Erro ao limpar retorno do LLM no Guia do Tutor: {e}")
-    return conteudo if isinstance(conteudo, str) else str(conteudo)
+    inputs = {
+        "titulo": titulo,
+        "tema": tema,
+        "assunto": assunto,
+        "objetivos": ", ".join(objetivos) if isinstance(objetivos, (list, tuple)) else str(objetivos),
+        "texto_problema": texto_problema,
+        "fontes_info": (fontes_info or "").strip() or "Nenhuma fonte PDF anexada; utilize o conhecimento consolidado da área.",
+        "diretriz_estilo": diretriz_estilo,
+        "estrutura_solicitada": estrutura_solicitada,
+        "instrucoesGuia": (instrucoesGuia or "").strip() or "Sem layout fixo obrigatório — siga a estrutura solicitada acima.",
+        "instrucoes_extras": (instrucoes_extras or "").strip() or "Nenhuma instrução adicional.",
+        "bloco_modo": bloco_modo,
+    }
+
+    response = invoke_chain(chain, inputs, endpoint=f"criarPromptGuiaTutor:{modo_norm}", user=user)
+    return extrair_texto_puro(response.content if hasattr(response, "content") else response)
 
 def regerarParte(tema, assunto, objetivos, parte_ordem, contexto_anterior, fontes, instrucoes, parte_original, instrucoes_layout="", user=None):
     chain = regerar_parte_template | get_llm()

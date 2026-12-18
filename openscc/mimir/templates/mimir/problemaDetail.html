@@ -10,23 +10,33 @@
         <h2 class="h4 mb-0 text-dark fw-bold">
             <i class="fas fa-clipboard-list me-2 text-primary"></i> {{ problema.titulo_apresentacao|default:problema.titulo }}
         </h2>
-        <div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
             {% if eh_autor %}
-                <a href="{% url 'mimir:problemaList' %}" class="btn btn-outline-secondary btn-sm shadow-sm me-2 fw-bold">
+                {% if eh_editor_colaborador %}
+                <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-2">
+                    <i class="fas fa-user-edit me-1"></i> Editor Colaborador
+                </span>
+                {% endif %}
+                <a href="{% url 'mimir:problemaList' %}" class="btn btn-outline-secondary btn-sm shadow-sm fw-bold">
                     <i class="fas fa-arrow-left me-1"></i> Voltar
                 </a>
+                <button type="button" class="btn btn-outline-primary btn-sm shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#editarDadosProblemaModal">
+                    <i class="fas fa-sliders-h me-1"></i> Editar Dados
+                </button>
+                {% if eh_criador %}
                 <button type="button" class="btn btn-outline-danger btn-sm shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#deleteModal">
                     <i class="fas fa-trash me-1"></i> Excluir Problema
                 </button>
+                {% endif %}
             {% elif eh_usuario_leitura %}
-                <a href="{% url 'mimir:problemaList' %}" class="btn btn-outline-secondary btn-sm shadow-sm me-2 fw-bold">
+                <a href="{% url 'mimir:problemaList' %}" class="btn btn-outline-secondary btn-sm shadow-sm fw-bold">
                     <i class="fas fa-arrow-left me-1"></i> Voltar para Problemas
                 </a>
                 <span class="badge bg-secondary text-white px-3 py-2 shadow-sm">
                     <i class="fas fa-eye me-1"></i> Usuário do Assunto (Somente Leitura)
                 </span>
             {% else %}
-                <a href="{% url 'mimir:meusFeedbacks' %}" class="btn btn-outline-secondary btn-sm shadow-sm me-2 fw-bold">
+                <a href="{% url 'mimir:meusFeedbacks' %}" class="btn btn-outline-secondary btn-sm shadow-sm fw-bold">
                     <i class="fas fa-arrow-left me-1"></i> Voltar para Feedbacks
                 </a>
                 <span class="badge bg-orange text-white px-3 py-2 shadow-sm">
@@ -58,16 +68,108 @@
                     </h6>
                 </div>
                 <div class="card-body bg-white text-muted small">
+                    {% if problema.titulo_apresentacao and problema.titulo_apresentacao != problema.titulo %}
+                    <p class="mb-2"><strong class="text-dark">Título Interno:</strong> {{ problema.titulo }}</p>
+                    {% endif %}
                     <p class="mb-2"><strong class="text-dark">Tema:</strong> {{ problema.tema.nome }}</p>
                     <p class="mb-2"><strong class="text-dark">Assunto:</strong> {{ problema.assunto.nome }}</p>
                     <p class="mb-2"><strong class="text-dark">Data de Aplicação:</strong> {{ problema.dataAplicacao|date:"d/m/Y H:i" }}</p>
-                    <p class="mb-0"><strong class="text-dark">Criado em:</strong> {{ problema.criado_em|date:"d/m/Y H:i" }}</p>
-                    {% if not eh_autor %}
-                    <hr>
-                    <p class="mb-0"><strong class="text-dark">Autor:</strong> {{ problema.tema.usuario.get_full_name|default:problema.tema.usuario.username }}</p>
+                    <p class="mb-2"><strong class="text-dark">Criado em:</strong> {{ problema.criado_em|date:"d/m/Y H:i" }}</p>
+                    {% if problema.usuario_criador %}
+                    <p class="mb-0"><strong class="text-dark">Criador:</strong> {{ problema.usuario_criador.get_full_name|default:problema.usuario_criador.username }}</p>
                     {% endif %}
                 </div>
             </div>
+
+            {% if eh_autor or editores_atuais %}
+            <div class="card shadow-sm border-0 mb-4">
+                <div class="card-header bg-light border-bottom d-flex justify-content-between align-items-center">
+                    <h6 class="card-title mb-0 fw-bold text-secondary text-uppercase tracking-wider">
+                        <i class="fas fa-users-cog me-1 text-primary"></i> Editores do Caso
+                    </h6>
+                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle">
+                        {{ editores_atuais|length }}
+                    </span>
+                </div>
+                <div class="card-body bg-white small">
+                    {% if problema.usuario_criador %}
+                    <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                        <div class="text-truncate pe-2">
+                            <strong class="text-dark d-block text-truncate">
+                                <i class="fas fa-crown text-warning me-1"></i>
+                                {{ problema.usuario_criador.get_full_name|default:problema.usuario_criador.username }}
+                            </strong>
+                            <span class="text-muted" style="font-size: 0.75rem;">{{ problema.usuario_criador.email|default:problema.usuario_criador.username }}</span>
+                        </div>
+                        <span class="badge bg-primary">Criador</span>
+                    </div>
+                    {% endif %}
+
+                    {% if editores_atuais %}
+                        <ul class="list-group list-group-flush mb-3">
+                            {% for editor in editores_atuais %}
+                            <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+                                <div class="text-truncate pe-2">
+                                    <span class="fw-semibold text-dark d-block text-truncate">
+                                        <i class="fas fa-user-edit text-success me-1"></i>
+                                        {{ editor.get_full_name|default:editor.username }}
+                                    </span>
+                                    <span class="text-muted" style="font-size: 0.75rem;">{{ editor.email|default:editor.username }}</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">Editor</span>
+                                    {% if eh_criador %}
+                                    <form method="post" action="{% url 'mimir:gerenciarEditoresProblema' problema.pk %}" class="d-inline"
+                                          onsubmit="return confirm('Remover {{ editor.get_full_name|default:editor.username|escapejs }} da lista de editores deste caso?');">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="acao" value="remover">
+                                        <input type="hidden" name="usuario_id" value="{{ editor.id }}">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1" title="Remover editor">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </form>
+                                    {% endif %}
+                                </div>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-muted mb-3 fst-italic">Nenhum editor colaborador adicionado ainda.</p>
+                    {% endif %}
+
+                    {% if eh_criador %}
+                    <form method="post" action="{% url 'mimir:gerenciarEditoresProblema' problema.pk %}" class="pt-2 border-top">
+                        {% csrf_token %}
+                        <input type="hidden" name="acao" value="adicionar">
+                        <label for="editoresDisponiveisSelect" class="form-label fw-bold text-dark mb-1">
+                            Adicionar editores colaboradores:
+                        </label>
+                        {% if editores_disponiveis %}
+                            <input type="text" class="form-control form-control-sm mb-2" id="filtroEditoresInput"
+                                   placeholder="Filtrar por nome ou e-mail..." autocomplete="off">
+                            <select name="editores_ids" id="editoresDisponiveisSelect" class="form-select form-select-sm mb-2" multiple size="4" required>
+                                {% for candidato in editores_disponiveis %}
+                                <option value="{{ candidato.id }}">
+                                    {{ candidato.get_full_name|default:candidato.username }}{% if candidato.email %} ({{ candidato.email }}){% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text mb-2" style="font-size: 0.72rem;">
+                                Editores podem alterar dados gerais, partes, mídias, histórico e o Guia do Tutor (sem excluir o caso).
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold shadow-sm">
+                                <i class="fas fa-user-plus me-1"></i> Adicionar Editor(es)
+                            </button>
+                        {% else %}
+                            <p class="text-muted mb-0" style="font-size: 0.78rem;">
+                                Todos os usuários elegíveis já possuem acesso de edição a este caso.
+                            </p>
+                        {% endif %}
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
 
             <div class="card shadow-sm border-orange mb-4">
                 <div class="card-header bg-orange text-white">
@@ -384,19 +486,19 @@
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                                 <div>
                                     <p class="mb-1 text-dark fw-bold"><i class="fas fa-check-circle text-success me-1"></i> Guia estruturado disponível.</p>
-                                    <small class="text-muted">Última revisão RAG: {{ problema.guia_tutor.atualizado_em|date:"d/m/Y H:i" }}</small>
+                                    <small class="text-muted">Última revisão: {{ problema.guia_tutor.atualizado_em|date:"d/m/Y H:i" }}</small>
                                 </div>
-                                <div class="d-flex gap-2">
+                                <div class="d-flex flex-wrap gap-2">
                                     <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}" class="btn btn-success btn-sm shadow-sm fw-bold">
                                         <i class="fas fa-book-reader me-1"></i> Abrir Guia
                                     </a>
                                     {% if eh_autor %}
-                                    <form method="post" action="{% url 'mimir:atualizarGuiaTutor' problema.pk %}" class="d-inline">
-                                        {% csrf_token %}
-                                        <button type="submit" class="btn btn-outline-success btn-sm bg-white">
-                                            <i class="fas fa-sync-alt me-1"></i> Recalcular
-                                        </button>
-                                    </form>
+                                    <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}?configurar=1" class="btn btn-outline-primary btn-sm bg-white fw-semibold">
+                                        <i class="fas fa-sliders-h me-1"></i> Personalizar / Refinar IA
+                                    </a>
+                                    <a href="{% url 'mimir:editarGuiaTutor' problema.pk %}" class="btn btn-outline-secondary btn-sm bg-white">
+                                        <i class="fas fa-edit me-1"></i> Editar
+                                    </a>
                                     {% endif %}
                                 </div>
                             </div>
@@ -404,15 +506,20 @@
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                                 <div>
                                     <p class="mb-1 text-dark"><i class="fas fa-exclamation-circle text-warning me-1"></i> Sem material de apoio.</p>
-                                    <small class="text-muted">O Guia compila os gatilhos, respostas e dinâmica da sessão.</small>
+                                    <small class="text-muted">Escolha seções, estilo e instruções personalizadas no Estúdio do Guia do Tutor ou gere rapidamente.</small>
                                 </div>
                                 {% if eh_autor %}
-                                <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}">
-                                    {% csrf_token %}
-                                    <button type="submit" class="btn btn-success btn-sm shadow-sm fw-bold px-4">
-                                        <i class="fas fa-robot me-1"></i> Gerar Guia com IA
-                                    </button>
-                                </form>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a href="{% url 'mimir:visualizarGuiaTutor' problema.pk %}?configurar=1" class="btn btn-success btn-sm shadow-sm fw-bold px-3">
+                                        <i class="fas fa-sliders-h me-1"></i> Configurar e Gerar Guia
+                                    </a>
+                                    <form method="post" action="{% url 'mimir:gerarGuiaTutor' problema.pk %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-outline-success btn-sm bg-white" title="Gera imediatamente com as seções essenciais padrão">
+                                            <i class="fas fa-bolt me-1"></i> Geração Rápida
+                                        </button>
+                                    </form>
+                                </div>
                                 {% endif %}
                             </div>
                             {% endif %}
@@ -569,7 +676,63 @@
 
 
     <!-- Modais Globais -->
-    
+
+    <!-- Modal: Editar Dados Gerais do Caso -->
+    <div class="modal fade" id="editarDadosProblemaModal" tabindex="-1" aria-hidden="true" style="z-index: 1055;">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold"><i class="fas fa-sliders-h me-2"></i> Editar Dados Gerais do Caso</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <form method="post" action="{% url 'mimir:editarDadosProblema' problema.pk %}">
+                    {% csrf_token %}
+                    <div class="modal-body p-4 bg-light">
+                        <div class="mb-3">
+                            <label for="editProblemaTitulo" class="form-label small fw-bold text-dark">Título Interno *</label>
+                            <input type="text" class="form-control" id="editProblemaTitulo" name="titulo" value="{{ problema.titulo }}" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="editProblemaTituloApresentacao" class="form-label small fw-bold text-dark">Título de Apresentação (Aluno)</label>
+                            <input type="text" class="form-control" id="editProblemaTituloApresentacao" name="titulo_apresentacao"
+                                   value="{{ problema.titulo_apresentacao|default:'' }}" placeholder="Opcional — exibido no cabeçalho e PDF do aluno">
+                        </div>
+                        <div class="mb-3">
+                            <label for="editProblemaDataAplicacao" class="form-label small fw-bold text-dark">Data e Hora de Aplicação</label>
+                            <input type="datetime-local" class="form-control" id="editProblemaDataAplicacao" name="data_aplicacao"
+                                   value="{{ problema.dataAplicacao|date:'Y-m-d\TH:i' }}">
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-bold text-dark">Objetivos Pedagógicos</label>
+                            <input type="text" class="form-control form-control-sm mb-2" id="filtroObjetivosModalInput"
+                                   placeholder="Filtrar objetivos..." autocomplete="off">
+                            <div class="bg-white border rounded p-2" style="max-height: 220px; overflow-y: auto;" id="listaObjetivosModal">
+                                {% for obj in todos_objetivos %}
+                                <div class="form-check objetivo-modal-item py-1 border-bottom border-light">
+                                    <input class="form-check-input" type="checkbox" name="objetivos_ids" value="{{ obj.id }}"
+                                           id="objModal{{ obj.id }}" {% if obj.id in objetivos_atuais_ids %}checked{% endif %}>
+                                    <label class="form-check-label small text-dark" for="objModal{{ obj.id }}">
+                                        {{ obj.descricao }}
+                                    </label>
+                                </div>
+                                {% empty %}
+                                <p class="small text-muted mb-0 p-2">Nenhum objetivo cadastrado.</p>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-white">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">
+                            <i class="fas fa-save me-1"></i> Salvar Alterações
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    {% if eh_criador %}
     <!-- Modal: Deletar Problema -->
     <div class="modal fade" id="deleteModal" tabindex="-1" aria-hidden="true" style="z-index: 1055;">
         <div class="modal-dialog modal-dialog-centered">
@@ -581,7 +744,7 @@
                 <div class="modal-body p-4">
                     <p class="text-dark">Tem certeza que deseja apagar permanentemente o caso <strong>"{{ problema.titulo }}"</strong>?</p>
                     <div class="alert alert-danger mb-0 bg-danger bg-opacity-10 border-danger small">
-                        Esta ação apagará <strong>{{ problema.parte_set.count }} fatias</strong>, todos os anexos e o Guia do Tutor.
+                        Esta ação apagará <strong>{{ problema.partes.count }} fatias</strong>, todos os anexos e o Guia do Tutor.
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
@@ -591,6 +754,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
     <!-- Modal: Solicitar Feedback Especialista -->
     <div class="modal fade" id="feedbackModalProblema" tabindex="-1" aria-hidden="true" style="z-index: 1055;">
@@ -928,15 +1092,30 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         });
     });
+
+    // Filtro rápido de candidatos a editor
+    const filtroEditores = document.getElementById('filtroEditoresInput');
+    const selectEditores = document.getElementById('editoresDisponiveisSelect');
+    if (filtroEditores && selectEditores) {
+        filtroEditores.addEventListener('input', function() {
+            const termo = this.value.trim().toLowerCase();
+            Array.from(selectEditores.options).forEach(opt => {
+                opt.hidden = termo !== '' && !opt.text.toLowerCase().includes(termo);
+            });
+        });
+    }
+
+    // Filtro rápido de objetivos no modal de edição
+    const filtroObjetivos = document.getElementById('filtroObjetivosModalInput');
+    if (filtroObjetivos) {
+        filtroObjetivos.addEventListener('input', function() {
+            const termo = this.value.trim().toLowerCase();
+            document.querySelectorAll('#listaObjetivosModal .objetivo-modal-item').forEach(item => {
+                const txt = item.textContent.toLowerCase();
+                item.style.display = (termo === '' || txt.includes(termo)) ? '' : 'none';
+            });
+        });
+    }
 });
-/*
-function showAlert(message, type) {
-    const alertDiv = document.createElement('div');
-    alertDiv.className = `alert alert-${type} alert-dismissible fade show shadow-sm`;
-    alertDiv.innerHTML = `${message}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>`;
-    const mainContent = document.querySelector('.container.mt-4');
-    mainContent.insertBefore(alertDiv, mainContent.firstChild);
-    setTimeout(() => { if (alertDiv.p6arentNode) new bootstrap.Alert(alertDiv).close(); }, 5000);
-}*/
 </script>
 {% endblock %}

@@ -24,6 +24,18 @@ class FontesAdmin(admin.ModelAdmin):
     search_fields = ('nome', 'descricao', 'user__username', 'user__first_name')
 
 
+@admin.register(Problema)
+class ProblemaAdmin(admin.ModelAdmin):
+    list_display = ('titulo', 'assunto', 'tema', 'criador', 'qtd_editores', 'criado_em')
+    list_filter = ('assunto', 'tema')
+    search_fields = ('titulo', 'titulo_apresentacao', 'assunto__nome', 'criador__username')
+    filter_horizontal = ('editores', 'objetivos', 'fontes')
+
+    @admin.display(description="Editores")
+    def qtd_editores(self, obj):
+        return obj.editores.count()
+
+
 admin.site.register(TiposDePergunta)
 
 # ==========================================

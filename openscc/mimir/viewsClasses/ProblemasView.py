@@ -6,7 +6,14 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib import messages
 from ..models import *
 from ..forms import ProblemaForm, GerarProblemaForm, RegerarParteForm
-from commons.services import criarPromptParaParte, extrair_texto_pdf, regerarParte
+from commons.services import (
+    ESTILOS_GUIA_TUTOR,
+    SECOES_GUIA_TUTOR,
+    criarPromptGuiaTutor,
+    criarPromptParaParte,
+    extrair_texto_pdf,
+    regerarParte,
+)
 from django.contrib.auth.models import User
 from django.http import Http404
 class ProblemaListView(LoginRequiredMixin, ListView):
@@ -17,16 +24,24 @@ class ProblemaListView(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         return (
-            Problema.objects.filter(assunto__in=Assunto.para_usuario(self.request.user))
-            .select_related('assunto', 'assunto__user', 'tema')
+            Problema.para_usuario(self.request.user)
+            .select_related('assunto', 'assunto__user', 'criador', 'tema')
+            .prefetch_related('editores', 'objetivos', 'partes')
             .order_by('-criado_em')
         )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        user = self.request.user
         context['assuntos_coordenados_ids'] = set(
-            Assunto.coordenados_por(self.request.user).values_list('id', flat=True)
+            Assunto.coordenados_por(user).values_list('id', flat=True)
         )
+        context['problemas_editaveis_ids'] = set(
+            Problema.editaveis_por(user).values_list('id', flat=True)
+        )
+        context['problemas_criador_ids'] = {
+            p.id for p in context['problemas'] if p.is_criador(user)
+        }
         return context
 
 class ProblemaDetailView(LoginRequiredMixin, DetailView):
@@ -36,18 +51,18 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self):
         # Retorna todos os problemas para verificação manual de permissão
-        return Problema.objects.all()
+        return Problema.objects.select_related('assunto', 'assunto__user', 'criador', 'tema').prefetch_related('editores')
 
     def get_object(self, queryset=None):
         # Obtém o objeto normalmente
         obj = super().get_object(queryset)
         
-        # Verifica as permissões: coordenador do assunto, usuário vinculado (somente leitura) ou especialista
+        # Verifica as permissões: criador/coordenador, editor colaborador, usuário vinculado ao assunto ou especialista
         user = self.request.user
-        tem_acesso_assunto = obj.assunto.usuario_tem_acesso(user)
+        tem_acesso_caso = obj.usuario_tem_acesso(user)
         tem_feedback = obj.feedbacks.filter(especialista=user).exists()
         
-        if not (tem_acesso_assunto or tem_feedback):
+        if not (tem_acesso_caso or tem_feedback):
             raise Http404("Problema não encontrado ou você não tem permissão para visualizá-lo.")
             
         return obj
@@ -60,11 +75,34 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         # Obter partes ordenadas
         partes = problema.partes.all().order_by('ordem')
         
-        # Somente o coordenador do assunto (ou superuser) pode editar/alterar o problema
-        eh_autor = problema.assunto.pode_editar(user)
-        eh_usuario_leitura = problema.assunto.is_usuario_leitura(user)
+        # Criador/coordenador ou editor colaborador pode editar o caso
+        eh_criador = problema.is_criador(user)
+        eh_autor = problema.pode_editar(user)
+        eh_editor_colaborador = problema.is_editor_colaborador(user)
+        eh_usuario_leitura = (not eh_autor) and problema.assunto.usuario_tem_acesso(user)
         
-        # Obter lista de especialistas (apenas para coordenador do assunto)
+        # Lista de editores atuais e usuários disponíveis para adicionar como editores (somente para o criador)
+        editores_atuais = problema.get_editores_colaboradores()
+        excluir_ids = {user.id}
+        if problema.criador_id:
+            excluir_ids.add(problema.criador_id)
+        if problema.assunto_id and problema.assunto.user_id:
+            excluir_ids.add(problema.assunto.user_id)
+        excluir_ids.update(editores_atuais.values_list('id', flat=True))
+
+        editores_disponiveis = (
+            User.objects.filter(
+                is_active=True,
+                groups__name__in=['Professor', 'Tutor', 'Coordenador', 'Especialista'],
+            )
+            .exclude(id__in=excluir_ids)
+            .distinct()
+            .order_by('first_name', 'last_name', 'username')
+            if eh_criador
+            else User.objects.none()
+        )
+        
+        # Obter lista de especialistas (para criador ou editores)
         especialistas = User.objects.filter(
             is_active=True,
             groups__name='Especialista'
@@ -75,8 +113,14 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         context['partes'] = partes        
         context['regerar_form'] = RegerarParteForm(max_partes=partes.count()) if eh_autor else None
         context['especialistas'] = especialistas
+        context['eh_criador'] = eh_criador
         context['eh_autor'] = eh_autor
+        context['eh_editor_colaborador'] = eh_editor_colaborador
         context['eh_usuario_leitura'] = eh_usuario_leitura
+        context['editores_atuais'] = editores_atuais
+        context['editores_disponiveis'] = editores_disponiveis
+        context['todos_objetivos'] = ObjetivosAprendizagem.objects.all().order_by('descricao') if eh_autor else ObjetivosAprendizagem.objects.none()
+        context['objetivos_atuais_ids'] = set(problema.objetivos.values_list('id', flat=True))
         context['user'] = user
         
         return context
@@ -90,7 +134,9 @@ class GerarProblemaView(LoginRequiredMixin, View):
         
         return render(request, self.template_name, {
             'form': form,
-            'templates_contexto': templates
+            'templates_contexto': templates,
+            'secoes_guia_disponiveis': SECOES_GUIA_TUTOR,
+            'estilos_guia_disponiveis': ESTILOS_GUIA_TUTOR,
         })
     
     def post(self, request):
@@ -170,6 +216,7 @@ class GerarProblemaView(LoginRequiredMixin, View):
                     titulo=titulo_real, # Usa o título definido
                     titulo_apresentacao=titulo_apresentacao, # NOVO: Salva o título Anti-Spoiler
                     assunto=assunto,
+                    criador=request.user,
                     tema=tema,
                     dataAplicacao=form.cleaned_data.get('data_aplicacao'),
                 )
@@ -183,8 +230,39 @@ class GerarProblemaView(LoginRequiredMixin, View):
                         enunciado=enunciado,
                         ordem=i
                     )
-                
-                messages.success(request, 'Problema gerado com sucesso!')
+
+                # Opcional: já gerar o Guia do Tutor personalizado junto com o problema
+                if post_data.get('gerar_guia_automatico') == 'on':
+                    try:
+                        texto_problema_completo = "\n\n".join(
+                            [f"Parte {idx}: {enunc}" for idx, enunc in enumerate(partes_geradas, 1)]
+                        )
+                        conteudo_guia = criarPromptGuiaTutor(
+                            titulo=problema.titulo,
+                            tema=tema.nome,
+                            assunto=assunto.nome,
+                            objetivos=[obj.descricao for obj in objetivos],
+                            texto_problema=texto_problema_completo,
+                            fontes_info=completoTudo,
+                            instrucoesGuia=assunto.layoutGuiaTutor or "",
+                            secoes_selecionadas=post_data.getlist('secoes_guia') or None,
+                            estilo=(post_data.get('estilo_guia') or 'equilibrado').strip(),
+                            instrucoes_extras=(post_data.get('instrucoes_guia_extras') or '').strip(),
+                            modo_geracao='novo',
+                            user=request.user,
+                        )
+                        if conteudo_guia and conteudo_guia.strip():
+                            GuiaTutor.objects.update_or_create(
+                                problema=problema,
+                                defaults={'conteudo': conteudo_guia.strip()}
+                            )
+                            messages.success(request, 'Problema e Guia do Tutor personalizado gerados com sucesso!')
+                        else:
+                            messages.success(request, 'Problema gerado com sucesso! Você pode personalizar o Guia do Tutor abaixo.')
+                    except Exception as guia_err:
+                        messages.warning(request, f'Problema gerado com sucesso, mas houve falha ao gerar o Guia do Tutor: {guia_err}')
+                else:
+                    messages.success(request, 'Problema gerado com sucesso!')
                 return redirect('mimir:problemaDetail', pk=problema.pk)
                 
             except Exception as e:
@@ -193,14 +271,18 @@ class GerarProblemaView(LoginRequiredMixin, View):
                 templates = TemplateContexto.objects.filter(usuario=request.user)
                 return render(request, self.template_name, {
                     'form': form, 
-                    'templates_contexto': templates
+                    'templates_contexto': templates,
+                    'secoes_guia_disponiveis': SECOES_GUIA_TUTOR,
+                    'estilos_guia_disponiveis': ESTILOS_GUIA_TUTOR,
                 })
         
         # Recarrega os templates caso o formulário falhe na validação
         templates = TemplateContexto.objects.filter(usuario=request.user)
         return render(request, self.template_name, {
             'form': form, 
-            'templates_contexto': templates
+            'templates_contexto': templates,
+            'secoes_guia_disponiveis': SECOES_GUIA_TUTOR,
+            'estilos_guia_disponiveis': ESTILOS_GUIA_TUTOR,
         })    
     
     def gerar_partes_sequenciais(self, tema, assunto, objetivos, num_partes, contexto_inicial, conteudo_fontes, layout_instrucoes="", user=None):
@@ -220,8 +302,8 @@ class GerarProblemaView(LoginRequiredMixin, View):
 class RegerarParteView(LoginRequiredMixin, View):
     def get(self, request, problema_id, parte_ordem=None):
         problema = get_object_or_404(Problema, id=problema_id)
-        if not problema.assunto.pode_editar(request.user):
-            messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode regerar partes deste problema.')
+        if not problema.pode_editar(request.user):
+            messages.error(request, 'Acesso somente leitura: apenas o criador ou editores autorizados podem regerar partes deste problema.')
             return redirect('mimir:problemaDetail', pk=problema.id)
 
         if parte_ordem is None:
@@ -257,8 +339,8 @@ class RegerarParteView(LoginRequiredMixin, View):
 
     def post(self, request, problema_id,parte_ordem=None):
         problema = get_object_or_404(Problema, id=problema_id)
-        if not problema.assunto.pode_editar(request.user):
-            messages.error(request, 'Acesso somente leitura: apenas o coordenador do assunto pode alterar este problema.')
+        if not problema.pode_editar(request.user):
+            messages.error(request, 'Acesso somente leitura: apenas o criador ou editores autorizados podem alterar este problema.')
             return redirect('mimir:problemaDetail', pk=problema.id)
         
         # Extrair texto do layout do assunto
@@ -356,6 +438,7 @@ class ProblemaCreateView(LoginRequiredMixin, CreateView):
         if assunto and not assunto.pode_editar(self.request.user):
             messages.error(self.request, 'Apenas o coordenador do assunto pode criar novos problemas neste assunto.')
             return redirect('mimir:problemaList')
+        form.instance.criador = self.request.user
         return super().form_valid(form)
     
 class ProblemaDeleteView(LoginRequiredMixin, DeleteView):
@@ -365,7 +448,10 @@ class ProblemaDeleteView(LoginRequiredMixin, DeleteView):
     context_object_name = 'problema'
 
     def get_queryset(self):
-        return Problema.objects.filter(assunto__in=Assunto.coordenados_por(self.request.user))
+        from django.db.models import Q
+        return Problema.objects.filter(
+            Q(criador=self.request.user) | Q(assunto__in=Assunto.coordenados_por(self.request.user))
+        ).distinct()
 
     def delete(self, request, *args, **kwargs):
         messages.success(request, 'Problema excluído com sucesso!')
@@ -376,10 +462,10 @@ class ProblemaDeleteAjaxView(LoginRequiredMixin, View):
     
     def post(self, request, pk):
         problema = get_object_or_404(Problema, pk=pk)
-        if not problema.assunto.pode_editar(request.user):
+        if not problema.is_criador(request.user):
             return JsonResponse({
                 'success': False,
-                'message': 'Acesso somente leitura: apenas o coordenador do assunto pode excluir este problema.'
+                'message': 'Apenas o criador do caso (ou coordenador do assunto) pode excluir este problema.'
             }, status=403)
         
         try:

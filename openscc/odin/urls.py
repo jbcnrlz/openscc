@@ -113,4 +113,16 @@ urlpatterns = [
     path('lead/<int:pk>/excluir/', views.CampaignLeadDeleteView.as_view(), name='lead_delete'),
     # Rota para atualização em lote via planilha de acompanhamento
     path('leads/atualizar-status/', views.UpdateLeadsStatusView.as_view(), name='lead_update_status_xls'),
+
+    # --- Automação do Funil de Candidatos (Vestibular) ---
+    path('lead/<int:pk>/historico/', views.LeadTimelineView.as_view(), name='lead_timeline'),
+    path('lead/<int:pk>/interacao/', views.LeadInteractionCreateView.as_view(), name='lead_interaction_create'),
+    path('lead/<int:pk>/disparar/', views.LeadDispatchNowView.as_view(), name='lead_dispatch_now'),
+    path('leads/fila-whatsapp/', views.WhatsAppQueueView.as_view(), name='whatsapp_queue'),
+    path('leads/processar-funil/', views.ProcessFunnelNowView.as_view(), name='lead_process_funnel'),
+    path('disparo/<int:pk>/enviado/', views.ContactMessageMarkSentView.as_view(), name='contact_message_mark_sent'),
+    path('disparo/<int:pk>/descartar/', views.ContactMessageSkipView.as_view(), name='contact_message_skip'),
+    # Links públicos enviados ao candidato (token assinado, sem login)
+    path('vestibular/c/<str:token>/', views.LeadTrackedLinkView.as_view(), name='lead_tracked_link'),
+    path('vestibular/descadastrar/<str:token>/', views.LeadOptOutView.as_view(), name='lead_opt_out'),
 ]
