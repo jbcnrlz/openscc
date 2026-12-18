@@ -5,12 +5,14 @@
 <div class="container-fluid py-4">
     <!-- Cabeçalho -->
     <div class="card shadow-sm mb-4 border-0">
-        <div class="card-header {% if eh_coordenador %}bg-primary{% else %}bg-secondary{% endif %} text-white py-3">
+        <div class="card-header {% if eh_coordenador %}bg-primary{% elif eh_editor_assunto %}bg-success{% else %}bg-secondary{% endif %} text-white py-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
                     <div class="d-flex align-items-center gap-2 mb-1">
                         {% if eh_coordenador %}
-                        <span class="badge bg-warning text-dark"><i class="fas fa-crown me-1"></i>Coordenador do Assunto (Edição)</span>
+                        <span class="badge bg-warning text-dark"><i class="fas fa-crown me-1"></i>Coordenador do Assunto (Gestão Total)</span>
+                        {% elif eh_editor_assunto %}
+                        <span class="badge bg-light text-success"><i class="fas fa-user-edit me-1"></i>Editor do Assunto (Edição de Casos e Conteúdos)</span>
                         {% else %}
                         <span class="badge bg-light text-dark"><i class="fas fa-eye me-1"></i>Usuário Vinculado (Somente Leitura)</span>
                         {% endif %}
@@ -35,34 +37,64 @@
     </div>
 
     {% if not eh_coordenador %}
-    <div class="alert alert-info shadow-sm mb-4">
+    <div class="alert {% if eh_editor_assunto %}alert-success{% else %}alert-info{% endif %} shadow-sm mb-4">
         <i class="fas fa-info-circle me-2"></i>
-        <strong>Modo Somente Leitura:</strong> Você está vinculado a este assunto como <strong>Usuário</strong>. Você pode visualizar todos os conteúdos, problemas e questões deste assunto, mas apenas o coordenador (<strong>{{ assunto.user.get_full_name|default:assunto.user.username }}</strong>) pode fazer alterações.
+        {% if eh_editor_assunto %}
+        <strong>Perfil Editor do Assunto:</strong> Você pode criar e editar casos/problemas, partes, guias do tutor e questões deste assunto. Apenas o coordenador (<strong>{{ assunto.user.get_full_name|default:assunto.user.username }}</strong>) ou administradores podem alterar vínculos de acesso e alunos.
+        {% else %}
+        <strong>Modo Somente Leitura:</strong> Você está vinculado a este assunto como <strong>Usuário</strong>. Você pode visualizar todos os conteúdos, problemas e questões deste assunto, mas apenas o coordenador (<strong>{{ assunto.user.get_full_name|default:assunto.user.username }}</strong>) ou editores podem fazer alterações.
+        {% endif %}
     </div>
     {% endif %}
 
     <!-- ====================================================================== -->
-    <!-- SEÇÃO 1: PROFESSORES / USUÁRIOS DO ASSUNTO (COORDENADOR + LEITURA)     -->
+    <!-- SEÇÃO 1: PROFESSORES / USUÁRIOS DO ASSUNTO (COORDENADOR + EDITORES + LEITURA) -->
     <!-- ====================================================================== -->
     <div class="card shadow-sm mb-4 border-0 border-top border-4 border-primary">
         <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
                 <h5 class="mb-0 fw-bold text-dark">
-                    <i class="fas fa-chalkboard-teacher text-primary me-2"></i>Professores com Acesso ao Assunto
+                    <i class="fas fa-chalkboard-teacher text-primary me-2"></i>Professores e Editores com Acesso ao Assunto
                 </h5>
                 <small class="text-muted">
-                    O <strong>Coordenador</strong> tem permissão completa de edição; os demais <strong>Usuários</strong> vinculados têm acesso <strong>somente leitura</strong> e visualizam todas as questões e materiais deste assunto.
+                    O <strong>Coordenador</strong> gerencia vínculos e o assunto; <strong>Editores</strong> podem criar e alterar todos os casos/conteúdos do assunto; <strong>Usuários</strong> têm acesso <strong>somente leitura</strong>.
                 </small>
             </div>
             <span class="badge bg-primary rounded-pill">
-                1 Coordenador + {{ professores_vinculados|length }} Usuário(s) Leitura
+                1 Coordenador • {{ editores_assunto|length }} Editor(es) • {{ professores_vinculados|length }} Leitura
             </span>
         </div>
         <div class="card-body">
             <div class="row g-4">
-                <!-- Coluna Esquerda: Adicionar Professores (Somente Coordenador) -->
+                <!-- Coluna Esquerda: Adicionar Editores e Professores (Somente Coordenador) -->
                 {% if eh_coordenador %}
                 <div class="col-lg-5">
+                    <div class="p-3 rounded border border-success-subtle bg-success bg-opacity-10 mb-3">
+                        <h6 class="fw-bold text-success mb-2">
+                            <i class="fas fa-user-edit me-1"></i>Vincular Editores do Assunto
+                        </h6>
+                        <form method="post" action="{% url 'mimir:gerenciarUsuariosAssunto' assunto.id %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="acao" value="adicionar_editores">
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Selecione usuários para editar todos os casos deste assunto:</label>
+                                <select name="editores_ids" class="form-select form-select-sm" multiple size="4" required>
+                                    {% for prof in professores_disponiveis %}
+                                    <option value="{{ prof.id }}">
+                                        {{ prof.get_full_name|default:prof.username }} ({{ prof.username }})
+                                    </option>
+                                    {% empty %}
+                                    <option value="" disabled>Todos os usuários elegíveis já estão vinculados a este assunto.</option>
+                                    {% endfor %}
+                                </select>
+                                <div class="form-text">Editores podem alterar dados, partes, mídias e guias de todos os casos do assunto.</div>
+                            </div>
+                            <button type="submit" class="btn btn-success btn-sm fw-bold w-100" {% if not professores_disponiveis %}disabled{% endif %}>
+                                <i class="fas fa-user-plus me-1"></i>Vincular como Editor do Assunto
+                            </button>
+                        </form>
+                    </div>
+
                     <div class="p-3 rounded border bg-light mb-3">
                         <h6 class="fw-bold text-dark mb-2">
                             <i class="fas fa-user-plus text-primary me-1"></i>Adicionar Professores (Somente Leitura)
@@ -72,16 +104,16 @@
                             <input type="hidden" name="acao" value="adicionar_usuarios">
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold text-secondary mb-1">Selecione um ou mais professores:</label>
-                                <select name="usuarios_ids" class="form-select form-select-sm" multiple size="5" required>
+                                <select name="usuarios_ids" class="form-select form-select-sm" multiple size="4" required>
                                     {% for prof in professores_disponiveis %}
                                     <option value="{{ prof.id }}">
                                         {{ prof.get_full_name|default:prof.username }} ({{ prof.username }})
                                     </option>
                                     {% empty %}
-                                    <option value="" disabled>Todos os professores ativos já estão vinculados a este assunto.</option>
+                                    <option value="" disabled>Todos os usuários elegíveis já estão vinculados a este assunto.</option>
                                     {% endfor %}
                                 </select>
-                                <div class="form-text">Segure Ctrl (ou Cmd) para selecionar vários professores de uma vez.</div>
+                                <div class="form-text">Segure Ctrl (ou Cmd) para selecionar vários usuários de uma vez.</div>
                             </div>
                             <button type="submit" class="btn btn-primary btn-sm fw-bold w-100" {% if not professores_disponiveis %}disabled{% endif %}>
                                 <i class="fas fa-plus me-1"></i>Vincular como Usuário (Somente Leitura)
@@ -103,7 +135,7 @@
                 </div>
                 {% endif %}
 
-                <!-- Coluna Direita: Lista do Coordenador e Professores Vinculados -->
+                <!-- Coluna Direita: Lista do Coordenador, Editores e Professores Vinculados -->
                 <div class="{% if eh_coordenador %}col-lg-7{% else %}col-12{% endif %}">
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle mb-0">
@@ -121,12 +153,37 @@
                                         <small class="text-muted">@{{ assunto.user.username }}{% if assunto.user.email %} • {{ assunto.user.email }}{% endif %}</small>
                                     </td>
                                     <td>
-                                        <span class="badge bg-primary"><i class="fas fa-crown me-1"></i>Coordenador (Edição Total)</span>
+                                        <span class="badge bg-primary"><i class="fas fa-crown me-1"></i>Coordenador (Gestão Total)</span>
                                     </td>
                                     {% if eh_coordenador %}
                                     <td class="text-end text-muted small">Responsável</td>
                                     {% endif %}
                                 </tr>
+                                {% for editor in editores_assunto %}
+                                <tr class="table-success bg-opacity-10">
+                                    <td>
+                                        <div class="fw-semibold text-dark">{{ editor.get_full_name|default:editor.username }}</div>
+                                        <small class="text-muted">@{{ editor.username }}{% if editor.email %} • {{ editor.email }}{% endif %}</small>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-success"><i class="fas fa-user-edit me-1"></i>Editor do Assunto</span>
+                                    </td>
+                                    {% if eh_coordenador %}
+                                    <td class="text-end">
+                                        <form method="post" action="{% url 'mimir:gerenciarUsuariosAssunto' assunto.id %}"
+                                              class="d-inline"
+                                              onsubmit="return confirm('Remover a permissão de editor de {{ editor.get_full_name|default:editor.username|escapejs }} neste assunto?');">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="acao" value="remover_editor">
+                                            <input type="hidden" name="usuario_id" value="{{ editor.id }}">
+                                            <button type="submit" class="btn btn-outline-danger btn-xs py-0 px-2 small">
+                                                <i class="fas fa-user-minus me-1"></i>Remover
+                                            </button>
+                                        </form>
+                                    </td>
+                                    {% endif %}
+                                </tr>
+                                {% endfor %}
                                 {% for prof in professores_vinculados %}
                                 <tr>
                                     <td>
@@ -149,13 +206,14 @@
                                     </td>
                                     {% endif %}
                                 </tr>
-                                {% empty %}
+                                {% endfor %}
+                                {% if not editores_assunto and not professores_vinculados %}
                                 <tr>
                                     <td colspan="{% if eh_coordenador %}3{% else %}2{% endif %}" class="text-center text-muted py-3 small">
-                                        Nenhum outro professor vinculado como usuário somente leitura ainda.
+                                        Nenhum editor ou professor vinculado a este assunto ainda.
                                     </td>
                                 </tr>
-                                {% endfor %}
+                                {% endif %}
                             </tbody>
                         </table>
                     </div>

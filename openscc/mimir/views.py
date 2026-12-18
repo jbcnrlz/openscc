@@ -270,7 +270,7 @@ def generateQuestions(request):
                     'message': f"Ocorreu um erro ao gerar as perguntas: {str(e)}"
                 })
             
-            areas = Assunto.coordenados_por(request.user)
+            areas = Assunto.editaveis_por(request.user)
             if not areas.exists():
                 return JsonResponse({
                     'status': 'erro',
@@ -698,7 +698,7 @@ def gerarPerguntas(request):
                 context = {
                     'perguntas': iaResposta['perguntas'] if 'perguntas' in iaResposta else [],
                     'assunto': assunto,
-                    'assuntos_usuario': Assunto.coordenados_por(request.user).order_by('nome'),
+                    'assuntos_usuario': Assunto.editaveis_por(request.user).order_by('nome'),
                     'tipos_pergunta': tipos,
                     'tipos_meta_json': tipos_meta_json,
                 }
@@ -2922,13 +2922,20 @@ def gerenciarVinculosAssunto(request, assunto_id):
         messages.error(request, 'Você não tem permissão para acessar este assunto.')
         return redirect('mimir:listarAssuntosVinculos')
 
-    eh_coordenador = assunto.pode_editar(request.user)
+    eh_coordenador = assunto.is_coordenador(request.user)
+    eh_editor_assunto = assunto.is_editor(request.user)
     vinculos_ativos = assunto.get_vinculos_ativos().select_related('aluno')
+    editores_assunto = assunto.get_editores()
     professores_vinculados = assunto.get_professores_vinculados()
+    excluir_ids_disponiveis = {assunto.user_id}
+    excluir_ids_disponiveis.update(editores_assunto.values_list('id', flat=True))
+    excluir_ids_disponiveis.update(professores_vinculados.values_list('id', flat=True))
     professores_disponiveis = (
-        User.objects.filter(groups__name='Professor', is_active=True)
-        .exclude(id=assunto.user_id)
-        .exclude(id__in=professores_vinculados.values_list('id', flat=True))
+        User.objects.filter(
+            groups__name__in=['Professor', 'Tutor', 'Coordenador', 'Especialista'],
+            is_active=True,
+        )
+        .exclude(id__in=excluir_ids_disponiveis)
         .distinct()
         .order_by('first_name', 'last_name', 'username')
         if eh_coordenador
@@ -2975,7 +2982,9 @@ def gerenciarVinculosAssunto(request, assunto_id):
     context = {
         'assunto': assunto,
         'eh_coordenador': eh_coordenador,
+        'eh_editor_assunto': eh_editor_assunto,
         'vinculos_ativos': vinculos_ativos,
+        'editores_assunto': editores_assunto,
         'professores_vinculados': professores_vinculados,
         'professores_disponiveis': professores_disponiveis,
         'form': form,
@@ -2992,12 +3001,12 @@ def gerenciarVinculosAssunto(request, assunto_id):
 @grupo_requerido('Professor')
 def gerenciarUsuariosAssunto(request, assunto_id):
     """
-    Permite ao Coordenador do Assunto vincular outros professores (usuários com acesso somente leitura)
-    e opcionalmente atualizar o nome do assunto.
+    Permite ao Coordenador do Assunto vincular/remover editores do assunto,
+    vincular professores (usuários com acesso somente leitura) e atualizar o nome do assunto.
     """
     assunto = get_object_or_404(Assunto, id=assunto_id)
-    if not assunto.pode_editar(request.user):
-        messages.error(request, 'Apenas o coordenador do assunto pode gerenciar os usuários vinculados.')
+    if not assunto.is_coordenador(request.user):
+        messages.error(request, 'Apenas o coordenador do assunto pode gerenciar os usuários e editores vinculados.')
         return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
 
     acao = (request.POST.get('acao') or 'adicionar_usuarios').strip()
@@ -3009,6 +3018,35 @@ def gerenciarUsuariosAssunto(request, assunto_id):
             messages.success(request, f'Nome do assunto atualizado para "{novo_nome}"!')
         else:
             messages.error(request, 'Informe um nome válido para o assunto.')
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    if acao == 'remover_editor':
+        uid = request.POST.get('usuario_id')
+        if uid and str(uid).isdigit():
+            usuario = get_object_or_404(User, id=int(uid))
+            assunto.editores.remove(usuario)
+            messages.success(
+                request,
+                f'Editor "{usuario.get_full_name() or usuario.username}" removido do assunto "{assunto.nome}".'
+            )
+        return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+
+    if acao == 'adicionar_editores':
+        editores_ids = [int(uid) for uid in request.POST.getlist('editores_ids') if str(uid).isdigit()]
+        if not editores_ids:
+            messages.warning(request, 'Selecione ao menos um usuário para vincular como editor do assunto.')
+            return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
+        novos_editores = User.objects.filter(id__in=editores_ids, is_active=True).exclude(id=assunto.user_id)
+        adicionados = 0
+        for u in novos_editores:
+            assunto.editores.add(u)
+            assunto.usuarios.remove(u)
+            adicionados += 1
+        if adicionados > 0:
+            messages.success(
+                request,
+                f'{adicionados} editor(es) vinculado(s) ao assunto "{assunto.nome}". Eles podem editar todos os casos e conteúdos deste assunto.'
+            )
         return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
 
     usuarios_ids = request.POST.getlist('usuarios_ids')
@@ -3037,7 +3075,7 @@ def gerenciarUsuariosAssunto(request, assunto_id):
 def removerUsuarioAssunto(request, assunto_id, usuario_id):
     """Permite ao Coordenador do Assunto desvincular um professor (usuário somente leitura)."""
     assunto = get_object_or_404(Assunto, id=assunto_id)
-    if not assunto.pode_editar(request.user):
+    if not assunto.is_coordenador(request.user):
         messages.error(request, 'Apenas o coordenador do assunto pode remover usuários vinculados.')
         return redirect('mimir:gerenciarVinculosAssunto', assunto_id=assunto_id)
 
@@ -3081,7 +3119,7 @@ def removerVinculo(request, vinculo_id):
     View para remover um vínculo de aluno via AJAX (apenas Coordenador do Assunto)
     """
     vinculo = get_object_or_404(VinculoAlunoAssunto, id=vinculo_id)
-    if not vinculo.assunto.pode_editar(request.user):
+    if not vinculo.assunto.is_coordenador(request.user):
         return JsonResponse({
             'success': False,
             'message': 'Acesso somente leitura: apenas o coordenador do assunto pode remover vínculos.'
@@ -3110,15 +3148,20 @@ def listarAssuntosVinculos(request):
     View para listar todos os assuntos acessíveis ao professor (os que ele coordena com permissão de edição
     e os que participa como usuário em modo somente leitura), com estatísticas de professores, questões e alunos.
     """
-    assuntos_qs = Assunto.para_usuario(request.user).select_related('user').prefetch_related('usuarios').annotate(
+    assuntos_qs = Assunto.para_usuario(request.user).select_related('user').prefetch_related('usuarios', 'editores').annotate(
         total_alunos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True), distinct=True),
         total_vinculos=Count('alunos_vinculados', filter=models.Q(alunos_vinculados__ativo=True), distinct=True),
         total_questoes=Count('pergunta', distinct=True),
     ).order_by('nome')
 
     assuntos_coordenados_ids = set(Assunto.coordenados_por(request.user).values_list('id', flat=True))
+    assuntos_editor_ids = {
+        a.id for a in assuntos_qs
+        if a.id not in assuntos_coordenados_ids and a.is_editor(request.user)
+    }
     total_coordenados = len([a for a in assuntos_qs if a.id in assuntos_coordenados_ids])
-    total_somente_leitura = len([a for a in assuntos_qs if a.id not in assuntos_coordenados_ids])
+    total_editores = len(assuntos_editor_ids)
+    total_somente_leitura = len([a for a in assuntos_qs if a.id not in assuntos_coordenados_ids and a.id not in assuntos_editor_ids])
     
     # Calcular estatísticas gerais considerando os assuntos acessíveis
     total_alunos_vinculados = User.objects.filter(
@@ -3137,7 +3180,9 @@ def listarAssuntosVinculos(request):
     context = {
         'assuntos': assuntos_qs,
         'assuntos_coordenados_ids': assuntos_coordenados_ids,
+        'assuntos_editor_ids': assuntos_editor_ids,
         'total_coordenados': total_coordenados,
+        'total_editores': total_editores,
         'total_somente_leitura': total_somente_leitura,
         'total_alunos_vinculados': total_alunos_vinculados,
         'total_vinculos_ativos': total_vinculos_ativos,
@@ -5239,7 +5284,7 @@ def buscarPerguntasBancoUnificadaAjax(request, prova_id):
 
     # Filtro de escopo (sempre restrito aos assuntos vinculados ao usuário)
     if escopo in ('minhas', 'coordenados'):
-        qs = qs.filter(assunto__in=Assunto.coordenados_por(request.user))
+        qs = qs.filter(assunto__in=Assunto.editaveis_por(request.user))
     elif escopo == 'modulo' and assuntos_modulo_permitidos_ids:
         qs = qs.filter(assunto_id__in=assuntos_modulo_permitidos_ids)
 

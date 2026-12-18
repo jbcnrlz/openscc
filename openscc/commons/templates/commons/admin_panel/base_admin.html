@@ -103,6 +103,9 @@
                 <a href="{% url 'commons:admin_catalogo_lista' 'assuntos' %}" class="admin-nav-link {% if active_section == 'cat_assuntos' %}active{% endif %}">
                     <span><i class="fas fa-book me-1"></i> Assuntos (Global)</span>
                 </a>
+                <a href="{% url 'commons:admin_catalogo_lista' 'problemas' %}" class="admin-nav-link {% if active_section == 'cat_problemas' %}active{% endif %}">
+                    <span><i class="fas fa-clipboard-list me-1"></i> Problemas (Global)</span>
+                </a>
                 <a href="{% url 'commons:admin_catalogo_lista' 'fontes' %}" class="admin-nav-link {% if active_section == 'cat_fontes' %}active{% endif %}">
                     <span><i class="fas fa-file-pdf me-1"></i> Fontes (Global)</span>
                 </a>

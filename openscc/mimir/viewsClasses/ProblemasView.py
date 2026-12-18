@@ -26,7 +26,7 @@ class ProblemaListView(LoginRequiredMixin, ListView):
         return (
             Problema.para_usuario(self.request.user)
             .select_related('assunto', 'assunto__user', 'criador', 'tema')
-            .prefetch_related('editores', 'objetivos', 'partes')
+            .prefetch_related('editores', 'assunto__editores', 'objetivos', 'partes')
             .order_by('-criado_em')
         )
 
@@ -81,7 +81,8 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         eh_editor_colaborador = problema.is_editor_colaborador(user)
         eh_usuario_leitura = (not eh_autor) and problema.assunto.usuario_tem_acesso(user)
         
-        # Lista de editores atuais e usuários disponíveis para adicionar como editores (somente para o criador)
+        # Lista de editores atuais (diretos do caso e herdados do assunto) e usuários disponíveis
+        editores_assunto = problema.get_editores_assunto()
         editores_atuais = problema.get_editores_colaboradores()
         excluir_ids = {user.id}
         if problema.criador_id:
@@ -89,6 +90,7 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         if problema.assunto_id and problema.assunto.user_id:
             excluir_ids.add(problema.assunto.user_id)
         excluir_ids.update(editores_atuais.values_list('id', flat=True))
+        excluir_ids.update(editores_assunto.values_list('id', flat=True))
 
         editores_disponiveis = (
             User.objects.filter(
@@ -117,7 +119,9 @@ class ProblemaDetailView(LoginRequiredMixin, DetailView):
         context['eh_autor'] = eh_autor
         context['eh_editor_colaborador'] = eh_editor_colaborador
         context['eh_usuario_leitura'] = eh_usuario_leitura
+        context['editores_assunto'] = editores_assunto
         context['editores_atuais'] = editores_atuais
+        context['total_editores_caso'] = len(editores_atuais) + len(editores_assunto)
         context['editores_disponiveis'] = editores_disponiveis
         context['todos_objetivos'] = ObjetivosAprendizagem.objects.all().order_by('descricao') if eh_autor else ObjetivosAprendizagem.objects.none()
         context['objetivos_atuais_ids'] = set(problema.objetivos.values_list('id', flat=True))
