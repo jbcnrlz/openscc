@@ -956,6 +956,21 @@ class Tema(models.Model):
 class Problema(models.Model):
     titulo = models.CharField(max_length=200, blank=False, null=False)
     assunto = models.ForeignKey(Assunto, on_delete=models.CASCADE)
+    criador = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='problemas_criados',
+        verbose_name='Criador do Caso',
+    )
+    editores = models.ManyToManyField(
+        User,
+        related_name='problemas_editaveis',
+        blank=True,
+        verbose_name='Editores do Caso',
+        help_text='Usuários autorizados a alterar este caso (partes, mídias, guia do tutor e metadados) além do criador.',
+    )
     criado_em = models.DateTimeField(auto_now_add=True)
     dataAplicacao = models.DateTimeField()
     objetivos = models.ManyToManyField(ObjetivosAprendizagem)
@@ -968,6 +983,72 @@ class Problema(models.Model):
             blank=True, 
             help_text="Nome fantasia para o caso. Ex: 'Dor na barriga' em vez de 'Apendicite'."
     )
+
+    @property
+    def usuario_criador(self):
+        """Retorna o criador explícito do caso ou o coordenador do assunto como fallback para casos legados."""
+        return self.criador or (self.assunto.user if self.assunto_id else None)
+
+    def is_criador(self, user) -> bool:
+        """Retorna True se o usuário é o criador do caso ou coordenador do assunto."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.criador_id == user.id:
+            return True
+        return bool(self.assunto_id and self.assunto.is_coordenador(user))
+
+    def is_editor_colaborador(self, user) -> bool:
+        """Retorna True se o usuário foi adicionado como editor colaborador do caso (sem ser o criador)."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_criador(user):
+            return False
+        return self.editores.filter(id=user.id).exists()
+
+    def pode_editar(self, user) -> bool:
+        """Criador do caso, coordenador do assunto ou qualquer editor autorizado pode alterar o caso."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_criador(user):
+            return True
+        return self.editores.filter(id=user.id).exists()
+
+    def usuario_tem_acesso(self, user) -> bool:
+        """Retorna True se o usuário pode editar o caso ou está vinculado ao assunto do caso."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.pode_editar(user):
+            return True
+        return bool(self.assunto_id and self.assunto.usuario_tem_acesso(user))
+
+    def get_editores_colaboradores(self):
+        """Retorna os editores vinculados ao caso (excluindo o criador/coordenador)."""
+        excluir_ids = [uid for uid in (self.criador_id, self.assunto.user_id if self.assunto_id else None) if uid]
+        return self.editores.exclude(id__in=excluir_ids).order_by('first_name', 'last_name', 'username')
+
+    @classmethod
+    def para_usuario(cls, user):
+        """Retorna todos os casos acessíveis ao usuário (assuntos vinculados, criados por ele ou onde é editor)."""
+        from django.db.models import Q
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        return cls.objects.filter(
+            Q(assunto__in=Assunto.para_usuario(user))
+            | Q(criador=user)
+            | Q(editores=user)
+        ).distinct()
+
+    @classmethod
+    def editaveis_por(cls, user):
+        """Retorna todos os casos que o usuário tem permissão para alterar."""
+        from django.db.models import Q
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        return cls.objects.filter(
+            Q(assunto__in=Assunto.coordenados_por(user))
+            | Q(criador=user)
+            | Q(editores=user)
+        ).distinct()
 
     def get_feedbacks_pendentes(self):
         """Retorna feedbacks pendentes para este problema"""
