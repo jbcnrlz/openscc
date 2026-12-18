@@ -8,9 +8,13 @@ from commons.services import processar_edital_business_logic, get_llm
 
 @admin.register(Assunto)
 class AssuntoAdmin(admin.ModelAdmin):
-    list_display = ('nome', 'user', 'qtd_usuarios_vinculados')
+    list_display = ('nome', 'user', 'qtd_editores', 'qtd_usuarios_vinculados')
     search_fields = ('nome', 'user__username', 'user__first_name', 'user__last_name')
-    filter_horizontal = ('usuarios',)
+    filter_horizontal = ('editores', 'usuarios')
+
+    @admin.display(description="Editores do Assunto")
+    def qtd_editores(self, obj):
+        return obj.editores.count()
 
     @admin.display(description="Professores / Usuários (Leitura)")
     def qtd_usuarios_vinculados(self, obj):

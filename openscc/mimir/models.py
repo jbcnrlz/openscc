@@ -81,6 +81,13 @@ class Assunto(models.Model):
         verbose_name='Professores / Usuários Vinculados (Somente Leitura)',
         help_text='Professores que podem visualizar os conteúdos e questões deste assunto em modo somente leitura.',
     )
+    editores = models.ManyToManyField(
+        User,
+        related_name='assuntos_editaveis',
+        blank=True,
+        verbose_name='Editores do Assunto',
+        help_text='Usuários autorizados a criar e editar casos/problemas e conteúdos deste assunto além do coordenador.',
+    )
     nome = models.CharField(max_length=200, blank=False, null=False)
     layoutGuiaTutor = models.TextField(blank=True, null=True)
     # Substituindo layoutProblema (TextField) por um campo de arquivo
@@ -102,52 +109,79 @@ class Assunto(models.Model):
             return False
         return self.user_id == user.id
 
+    def is_editor(self, user) -> bool:
+        """Retorna True se o usuário está vinculado ao assunto como editor (sem ser o coordenador)."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_coordenador(user):
+            return False
+        return self.editores.filter(id=user.id).exists()
+
     def is_usuario_leitura(self, user) -> bool:
         """Retorna True se o usuário está vinculado ao assunto como usuário (acesso somente leitura)."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
-        if self.is_coordenador(user):
+        if self.is_coordenador(user) or self.is_editor(user):
             return False
         return self.usuarios.filter(id=user.id).exists() or self.alunos_vinculados.filter(
             aluno=user, ativo=True
         ).exists()
 
     def usuario_tem_acesso(self, user) -> bool:
-        """Retorna True somente se o usuário é coordenador ou está vinculado ao assunto."""
+        """Retorna True somente se o usuário é coordenador, editor ou está vinculado ao assunto."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
         if self.is_coordenador(user):
             return True
-        return self.usuarios.filter(id=user.id).exists() or self.alunos_vinculados.filter(
-            aluno=user, ativo=True
-        ).exists()
+        return (
+            self.editores.filter(id=user.id).exists()
+            or self.usuarios.filter(id=user.id).exists()
+            or self.alunos_vinculados.filter(aluno=user, ativo=True).exists()
+        )
 
     def pode_editar(self, user) -> bool:
-        """Somente o coordenador do assunto pode alterar o assunto e seus conteúdos no Mimir."""
-        return self.is_coordenador(user)
+        """Coordenador ou editor vinculado ao assunto pode criar e editar conteúdos/casos deste assunto."""
+        return self.is_coordenador(user) or self.is_editor(user)
+
+    def get_editores(self):
+        """Retorna os editores vinculados diretamente ao assunto (excluindo o coordenador)."""
+        return self.editores.exclude(id=self.user_id).order_by('first_name', 'last_name', 'username')
 
     def get_professores_vinculados(self):
-        """Retorna os professores/usuários vinculados em modo somente leitura (excluindo o coordenador)."""
-        return self.usuarios.exclude(id=self.user_id).order_by('first_name', 'last_name', 'username')
+        """Retorna os professores/usuários vinculados em modo somente leitura (excluindo coordenador e editores)."""
+        return (
+            self.usuarios.exclude(id=self.user_id)
+            .exclude(id__in=self.editores.values_list('id', flat=True))
+            .order_by('first_name', 'last_name', 'username')
+        )
 
     @classmethod
     def para_usuario(cls, user):
         """
         Retorna exclusivamente os assuntos nos quais o usuário está vinculado
-        (como coordenador, professor/usuário vinculado em leitura ou aluno vinculado ativo).
+        (como coordenador, editor do assunto, usuário em leitura ou aluno vinculado ativo).
         """
         from django.db.models import Q
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
         return cls.objects.filter(
             Q(user=user)
+            | Q(editores=user)
             | Q(usuarios=user)
             | Q(alunos_vinculados__aluno=user, alunos_vinculados__ativo=True)
         ).distinct()
 
     @classmethod
+    def editaveis_por(cls, user):
+        """Retorna os assuntos nos quais o usuário pode criar/editar conteúdos (coordenador ou editor)."""
+        from django.db.models import Q
+        if not user or not getattr(user, 'is_authenticated', False):
+            return cls.objects.none()
+        return cls.objects.filter(Q(user=user) | Q(editores=user)).distinct()
+
+    @classmethod
     def coordenados_por(cls, user):
-        """Retorna apenas os assuntos nos quais o usuário é o coordenador (permissão de edição)."""
+        """Retorna apenas os assuntos nos quais o usuário é o coordenador (gestão completa)."""
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
         return cls.objects.filter(user=user)
@@ -997,19 +1031,29 @@ class Problema(models.Model):
             return True
         return bool(self.assunto_id and self.assunto.is_coordenador(user))
 
-    def is_editor_colaborador(self, user) -> bool:
-        """Retorna True se o usuário foi adicionado como editor colaborador do caso (sem ser o criador)."""
+    def is_editor_do_assunto(self, user) -> bool:
+        """Retorna True se o usuário tem permissão de edição via vínculo de editor no assunto do caso."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
         if self.is_criador(user):
             return False
-        return self.editores.filter(id=user.id).exists()
+        return bool(self.assunto_id and self.assunto.is_editor(user))
+
+    def is_editor_colaborador(self, user) -> bool:
+        """Retorna True se o usuário é editor do caso (diretamente ou via assunto), sem ser o criador/coordenador."""
+        if not user or not getattr(user, 'is_authenticated', False):
+            return False
+        if self.is_criador(user):
+            return False
+        return self.editores.filter(id=user.id).exists() or self.is_editor_do_assunto(user)
 
     def pode_editar(self, user) -> bool:
-        """Criador do caso, coordenador do assunto ou qualquer editor autorizado pode alterar o caso."""
+        """Criador do caso, coordenador do assunto, editor do assunto ou editor direto do caso pode alterar."""
         if not user or not getattr(user, 'is_authenticated', False):
             return False
         if self.is_criador(user):
+            return True
+        if self.assunto_id and self.assunto.is_editor(user):
             return True
         return self.editores.filter(id=user.id).exists()
 
@@ -1021,8 +1065,15 @@ class Problema(models.Model):
             return True
         return bool(self.assunto_id and self.assunto.usuario_tem_acesso(user))
 
+    def get_editores_assunto(self):
+        """Retorna os editores herdados do assunto (excluindo criador e coordenador)."""
+        if not self.assunto_id:
+            return User.objects.none()
+        excluir_ids = [uid for uid in (self.criador_id, self.assunto.user_id) if uid]
+        return self.assunto.editores.exclude(id__in=excluir_ids).order_by('first_name', 'last_name', 'username')
+
     def get_editores_colaboradores(self):
-        """Retorna os editores vinculados ao caso (excluindo o criador/coordenador)."""
+        """Retorna os editores vinculados diretamente ao caso (excluindo criador/coordenador)."""
         excluir_ids = [uid for uid in (self.criador_id, self.assunto.user_id if self.assunto_id else None) if uid]
         return self.editores.exclude(id__in=excluir_ids).order_by('first_name', 'last_name', 'username')
 
@@ -1045,7 +1096,7 @@ class Problema(models.Model):
         if not user or not getattr(user, 'is_authenticated', False):
             return cls.objects.none()
         return cls.objects.filter(
-            Q(assunto__in=Assunto.coordenados_por(user))
+            Q(assunto__in=Assunto.editaveis_por(user))
             | Q(criador=user)
             | Q(editores=user)
         ).distinct()

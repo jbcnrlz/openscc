@@ -100,8 +100,8 @@ class PerguntaForm(forms.ModelForm):
         # Chamar o super corretamente
         super().__init__(*args, **kwargs)
         
-        # Filtrar apenas assuntos que o usuário coordena (permissão de criação/edição)
-        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
+        # Filtrar assuntos onde o usuário pode criar/editar (coordenador ou editor do assunto)
+        self.fields['assunto'].queryset = Assunto.editaveis_por(user).order_by('nome')
         self.fields['tipoDePergunta'].queryset = TiposDePergunta.objects.all()
 
 class FontesForm(forms.ModelForm):
@@ -161,7 +161,7 @@ class GeracaoPerguntasForm(forms.Form):
     def __init__(self, user, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['fontes_selecionadas'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
-        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
+        self.fields['assunto'].queryset = Assunto.editaveis_por(user).order_by('nome')
 
 class GerarProblemaForm(forms.Form):
     tema = forms.ModelChoiceField(
@@ -218,8 +218,8 @@ class GerarProblemaForm(forms.Form):
         # Filtra as Fontes acessíveis (próprias + públicas)
         self.fields['fontes'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
         
-        # Filtra os Assuntos coordenados pelo usuário logado (permissão de escrita)
-        self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
+        # Filtra os Assuntos editáveis pelo usuário logado (coordenador ou editor do assunto)
+        self.fields['assunto'].queryset = Assunto.editaveis_por(user).order_by('nome')
         
         self.fields['objetivos'].queryset = ObjetivosAprendizagem.objects.all()
     
@@ -270,7 +270,7 @@ class ProblemaForm(forms.ModelForm):
         if user:
             self.fields['tema'].queryset = Tema.objects.filter(usuario=user)
             self.fields['fontes'].queryset = Fontes.acessiveis_para(user).order_by('-dataCriacao')
-            self.fields['assunto'].queryset = Assunto.coordenados_por(user).order_by('nome')
+            self.fields['assunto'].queryset = Assunto.editaveis_por(user).order_by('nome')
 
 class SolicitarFeedbackForm(forms.Form):
     """Form para solicitar feedback de especialista"""
