@@ -81,14 +81,14 @@
                 </div>
             </div>
 
-            {% if eh_autor or editores_atuais %}
+            {% if eh_autor or editores_atuais or editores_assunto %}
             <div class="card shadow-sm border-0 mb-4">
                 <div class="card-header bg-light border-bottom d-flex justify-content-between align-items-center">
                     <h6 class="card-title mb-0 fw-bold text-secondary text-uppercase tracking-wider">
                         <i class="fas fa-users-cog me-1 text-primary"></i> Editores do Caso
                     </h6>
                     <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle">
-                        {{ editores_atuais|length }}
+                        {{ total_editores_caso|default:0 }}
                     </span>
                 </div>
                 <div class="card-body bg-white small">
@@ -105,8 +105,22 @@
                     </div>
                     {% endif %}
 
-                    {% if editores_atuais %}
+                    {% if editores_assunto or editores_atuais %}
                         <ul class="list-group list-group-flush mb-3">
+                            {% for editor in editores_assunto %}
+                            <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
+                                <div class="text-truncate pe-2">
+                                    <span class="fw-semibold text-dark d-block text-truncate">
+                                        <i class="fas fa-book-reader text-info me-1"></i>
+                                        {{ editor.get_full_name|default:editor.username }}
+                                    </span>
+                                    <span class="text-muted" style="font-size: 0.75rem;">{{ editor.email|default:editor.username }}</span>
+                                </div>
+                                <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle flex-shrink-0" title="Editor vinculado ao assunto {{ problema.assunto.nome }}">
+                                    Editor (Assunto)
+                                </span>
+                            </li>
+                            {% endfor %}
                             {% for editor in editores_atuais %}
                             <li class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
                                 <div class="text-truncate pe-2">
@@ -117,7 +131,7 @@
                                     <span class="text-muted" style="font-size: 0.75rem;">{{ editor.email|default:editor.username }}</span>
                                 </div>
                                 <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">Editor</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">Editor (Caso)</span>
                                     {% if eh_criador %}
                                     <form method="post" action="{% url 'mimir:gerenciarEditoresProblema' problema.pk %}" class="d-inline"
                                           onsubmit="return confirm('Remover {{ editor.get_full_name|default:editor.username|escapejs }} da lista de editores deste caso?');">

@@ -24,9 +24,9 @@ class PerguntasView(LoginRequiredMixin, ListView):
 
         escopo = (self.request.GET.get('escopo') or 'todos').strip()
         if escopo in ('minhas', 'coordenados'):
-            qs = qs.filter(assunto__in=Assunto.coordenados_por(user))
+            qs = qs.filter(assunto__in=Assunto.editaveis_por(user))
         elif escopo == 'leitura':
-            qs = qs.filter(assunto__usuarios=user).exclude(assunto__user=user)
+            qs = qs.filter(assunto__usuarios=user).exclude(assunto__user=user).exclude(assunto__editores=user)
 
         search = (self.request.GET.get('search') or '').strip()
         assunto_id = (self.request.GET.get('assunto') or '').strip()
@@ -59,7 +59,7 @@ class PerguntasView(LoginRequiredMixin, ListView):
         user = self.request.user
         assuntos_acessiveis = self.get_assuntos_acessiveis()
         assuntos_coordenados_ids = set(
-            Assunto.coordenados_por(user).values_list('id', flat=True)
+            Assunto.editaveis_por(user).values_list('id', flat=True)
         )
         context['titulo'] = 'Banco de Perguntas'
         context['total_perguntas'] = self.get_queryset().count()
