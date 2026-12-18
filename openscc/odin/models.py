@@ -535,6 +535,22 @@ class CampaignLead(models.Model):
         verbose_name="Status do Funil"
     )
 
+    # --- Automação do Funil (preenchidos pelo funil_vestibular.py) ---
+    status_updated_at = models.DateTimeField(null=True, blank=True, verbose_name="Última Mudança de Status")
+    last_interaction_at = models.DateTimeField(null=True, blank=True, verbose_name="Última Interação")
+
+    # LGPD: candidato que pediu para não receber mais mensagens
+    opt_out = models.BooleanField(default=False, verbose_name="Não deseja receber contatos (Descadastrado)")
+
+    # Ordem das etapas do funil (o candidato não volta etapas sozinho)
+    FUNNEL_ORDER = {
+        'novo': 0,
+        'em_contato': 1,
+        'isencao': 2,
+        'inscrito_nao_pago': 3,
+        'pago': 4,
+    }
+
     class Meta:
         verbose_name = "Interessado (Lead)"
         verbose_name_plural = "Interessados (Leads)"
@@ -576,3 +592,248 @@ class LandingPageConfig(models.Model):
 
     def __str__(self):
         return f"Setup LP - {self.campaign.name}"
+
+# --- 8. Automação do Funil de Candidatos ---
+
+class LeadInteraction(models.Model):
+    """Interações com o candidato (registradas pela equipe ou pelo sistema)"""
+    TYPE_CHOICES = [
+        ('CADASTRO', 'Cadastro / Pré-inscrição'),
+        ('CONTATO_EMAIL', 'Contato Enviado por E-mail'),
+        ('CONTATO_WHATSAPP', 'Contato Enviado por WhatsApp'),
+        ('LIGACAO', 'Ligação Telefônica'),
+        ('RESPOSTA', 'Candidato Respondeu'),
+        ('LINK_CLICADO', 'Clicou no Link de Inscrição'),
+        ('ISENCAO_SOLICITADA', 'Solicitou Isenção/Redução'),
+        ('INSCRICAO_REALIZADA', 'Inscrição Realizada (Boleto Gerado)'),
+        ('PAGAMENTO_CONFIRMADO', 'Pagamento/Isenção Confirmado'),
+        ('DESISTENCIA', 'Informou Desistência'),
+        ('OPT_OUT', 'Pediu para não ser mais contatado'),
+        ('OBSERVACAO', 'Observação da Equipe'),
+    ]
+
+    lead = models.ForeignKey(CampaignLead, on_delete=models.CASCADE, related_name='interactions')
+    interaction_type = models.CharField(max_length=25, choices=TYPE_CHOICES, verbose_name="Tipo de Interação")
+    description = models.TextField(blank=True, verbose_name="Detalhes")
+    
+    # Quem registrou (vazio quando foi o sistema)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='lead_interactions')
+    is_automatic = models.BooleanField(default=False, verbose_name="Registrada pelo Sistema?")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Interação com Candidato"
+        verbose_name_plural = "Interações com Candidatos"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.get_interaction_type_display()} - {self.lead.name}"
+
+
+class LeadStatusHistory(models.Model):
+    """Histórico das mudanças de etapa do candidato"""
+    lead = models.ForeignKey(CampaignLead, on_delete=models.CASCADE, related_name='status_history')
+    from_status = models.CharField(max_length=25, blank=True, verbose_name="Status Anterior")
+    to_status = models.CharField(max_length=25, verbose_name="Novo Status")
+    reason = models.CharField(max_length=255, blank=True, verbose_name="Motivo da Mudança")
+    is_automatic = models.BooleanField(default=False, verbose_name="Mudança Automática?")
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='lead_status_changes')
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Histórico de Status do Candidato"
+        verbose_name_plural = "Históricos de Status dos Candidatos"
+        ordering = ['-changed_at']
+
+    def _label(self, code):
+        return dict(CampaignLead.STATUS_CHOICES).get(code, code or '---')
+
+    @property
+    def from_status_display(self):
+        return self._label(self.from_status)
+
+    @property
+    def to_status_display(self):
+        return self._label(self.to_status)
+
+    def __str__(self):
+        return f"{self.lead.name}: {self.from_status or '---'} -> {self.to_status}"
+
+
+class LeadMessageTemplate(models.Model):
+    """Mensagens automáticas enviadas quando o candidato entra ou fica parado em uma etapa"""
+    CHANNEL_CHOICES = [
+        ('EMAIL', 'E-mail'),
+        ('WHATSAPP', 'WhatsApp'),
+    ]
+
+    name = models.CharField(max_length=150, verbose_name="Nome Interno da Mensagem")
+    trigger_status = models.CharField(
+        max_length=25, 
+        choices=CampaignLead.STATUS_CHOICES, 
+        verbose_name="Disparar quando o candidato estiver em"
+    )
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default='EMAIL', verbose_name="Canal")
+    
+    # Com 0 dias a mensagem sai ao entrar na etapa; com mais dias, sai se o candidato ficar parado
+    delay_days = models.PositiveIntegerField(default=0, verbose_name="Dias de espera na etapa")
+    
+    subject = models.CharField(max_length=200, blank=True, verbose_name="Assunto (apenas E-mail)")
+    body = models.TextField(verbose_name="Corpo da Mensagem")
+    
+    # A Meta exige template aprovado para mensagens enviadas fora da janela de 24h
+    whatsapp_template_name = models.CharField(
+        max_length=100, 
+        blank=True, 
+        verbose_name="Template aprovado no WhatsApp Business (opcional)",
+        help_text="Se preenchido, envia o template aprovado com os parâmetros {primeiro_nome}, {curso} e {link_inscricao}."
+    )
+
+    # Campanha específica (em branco vale para todas)
+    campaign = models.ForeignKey(
+        VestibularCampaign, 
+        on_delete=models.CASCADE, 
+        null=True, 
+        blank=True, 
+        related_name='message_templates',
+        verbose_name="Campanha Específica (Opcional)"
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Ativa?")
+
+    class Meta:
+        verbose_name = "Mensagem Automática do Funil"
+        verbose_name_plural = "Mensagens Automáticas do Funil"
+        ordering = ['trigger_status', 'delay_days', 'channel']
+
+    def __str__(self):
+        return f"[{self.get_channel_display()}] {self.name} ({self.get_trigger_status_display()} + {self.delay_days}d)"
+
+
+class LeadContactMessage(models.Model):
+    """Mensagens enviadas aos candidatos (enviadas, pendentes ou com falha)"""
+    STATUS_CHOICES = [
+        ('PENDING', 'Pendente'),
+        ('SENT', 'Enviada'),
+        ('FAILED', 'Falhou'),
+        ('SKIPPED', 'Ignorada'),
+    ]
+
+    lead = models.ForeignKey(CampaignLead, on_delete=models.CASCADE, related_name='contact_messages')
+    template = models.ForeignKey(LeadMessageTemplate, on_delete=models.SET_NULL, null=True, blank=True, related_name='dispatches')
+    channel = models.CharField(max_length=10, choices=LeadMessageTemplate.CHANNEL_CHOICES)
+    
+    # Etapa do candidato quando a mensagem foi criada
+    funnel_status = models.CharField(max_length=25, blank=True, verbose_name="Etapa do Funil")
+    
+    recipient = models.CharField(max_length=200, verbose_name="Destinatário")
+    subject = models.CharField(max_length=200, blank=True)
+    body = models.TextField()
+    
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
+    error_message = models.TextField(blank=True, verbose_name="Detalhe do Erro")
+    attempts = models.PositiveIntegerField(default=0, verbose_name="Tentativas")
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Disparo para Candidato"
+        verbose_name_plural = "Disparos para Candidatos"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"[{self.get_channel_display()}] {self.lead.name} - {self.get_status_display()}"
+
+
+class FunnelSettings(models.Model):
+    """Configurações do funil editáveis pelo Admin (registro único)"""
+    WHATSAPP_PROVIDER_CHOICES = [
+        ('manual', 'Manual (Fila de WhatsApp com link wa.me)'),
+        ('meta_fila', 'Automático com Fila de Reserva (se a API falhar, vai para a Fila de WhatsApp)'),
+        ('console', 'Simulação (apenas imprime no terminal)'),
+    ]
+
+    # --- E-mail ---
+    email_enabled = models.BooleanField(
+        default=True,
+        verbose_name="Enviar e-mails automáticos?",
+        help_text="Desmarque para pausar os e-mails do funil. As mensagens ficam pendentes e saem quando você reativar."
+    )
+    email_host = models.CharField(
+        max_length=200, blank=True,
+        verbose_name="Servidor SMTP",
+        help_text="Por exemplo, smtp.gmail.com para Gmail ou smtp.office365.com para Microsoft 365. Se ficar em branco, "
+                  "o sistema usa o que estiver no settings.py e, sem servidor configurado, os e-mails só aparecem no terminal."
+    )
+    email_port = models.PositiveIntegerField(default=587, verbose_name="Porta SMTP")
+    email_use_tls = models.BooleanField(default=True, verbose_name="Usar TLS (porta 587)")
+    email_use_ssl = models.BooleanField(default=False, verbose_name="Usar SSL (porta 465)")
+    email_host_user = models.CharField(max_length=200, blank=True, verbose_name="Usuário (conta que dispara os e-mails)")
+    email_host_password = models.CharField(
+        max_length=200, blank=True,
+        verbose_name="Senha",
+        help_text="No Gmail, use uma senha de app (criada em myaccount.google.com/apppasswords), e não a senha normal da conta."
+    )
+    default_from_email = models.CharField(
+        max_length=200, blank=True,
+        verbose_name="Remetente exibido",
+        help_text='Nome e e-mail que o candidato vê, por exemplo: Vestibular Fatec Marília &lt;vestibular.fatec@gmail.com&gt;'
+    )
+
+    # --- WhatsApp ---
+    whatsapp_provider = models.CharField(
+        max_length=15, choices=WHATSAPP_PROVIDER_CHOICES, default='manual',
+        verbose_name="Modo de envio do WhatsApp"
+    )
+    whatsapp_token = models.CharField(
+        max_length=500, blank=True,
+        verbose_name="Token da WhatsApp Cloud API",
+        help_text="Você encontra o token no painel de desenvolvedores da Meta (developers.facebook.com), dentro do seu app, "
+                  "na parte de configuração da API do WhatsApp."
+    )
+    whatsapp_phone_number_id = models.CharField(max_length=50, blank=True, verbose_name="ID do Número de Telefone (Phone number ID)")
+    whatsapp_api_version = models.CharField(max_length=10, default='v21.0', verbose_name="Versão da API")
+    whatsapp_template_lang = models.CharField(max_length=10, default='pt_BR', verbose_name="Idioma dos templates aprovados")
+
+    # --- Funil ---
+    site_url = models.CharField(
+        max_length=200, blank=True,
+        verbose_name="Endereço público do sistema",
+        help_text="Usado nos links enviados aos candidatos, por exemplo https://openscc.fatecmarilia.edu.br. "
+                  "Se ficar em branco, o sistema usa o endereço do settings.py (http://localhost:8000)."
+    )
+    vestibular_inscricao_url = models.CharField(
+        max_length=300, blank=True,
+        verbose_name="Link oficial de inscrição do vestibular",
+        help_text="Para onde o candidato vai depois de clicar no link das mensagens. Se ficar em branco, ele vai para o site vestibularfatec.com.br."
+    )
+    immediate_dispatch = models.BooleanField(
+        default=True,
+        verbose_name="Enviar na hora da mudança de etapa?",
+        help_text="Se estiver desmarcado, as mensagens só saem quando o funil for processado, pelo botão Processar Funil ou pela tarefa agendada."
+    )
+    closing_tolerance_days = models.PositiveIntegerField(
+        default=5,
+        verbose_name="Dias de tolerância após o fim das inscrições",
+        help_text="Depois desse prazo, quem não pagou passa para a etapa Desistiu."
+    )
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Configurações do Funil (E-mail e WhatsApp)"
+        verbose_name_plural = "Configurações do Funil (E-mail e WhatsApp)"
+
+    def __str__(self):
+        return "Configurações do Funil de Candidatos"
+
+    def save(self, *args, **kwargs):
+        # Registro único
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        """Retorna o registro de configurações, criando na primeira vez"""
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj

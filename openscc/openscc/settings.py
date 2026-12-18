@@ -40,7 +40,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "mimir",
-    "odin"
+    "odin",
+    "widget_tweaks",
 ]
 
 MIDDLEWARE = [
@@ -123,3 +124,56 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_ROOT = os.path.join(str(Path(__file__).resolve().parent.parent.parent),"media")
 GEMINI_API_KEY = None
 APPEND_SLASH = True
+
+# ==========================================
+# BANCO DE DADOS (MySQL)
+# ==========================================
+DATABASES = {
+    "default": {
+        'ENGINE': 'django.db.backends.mysql',
+        'NAME': os.environ.get('OPENSCC_DB_NAME', 'openscc'),
+        'USER': os.environ.get('OPENSCC_DB_USER', 'openscc'),
+        'PASSWORD': os.environ.get('OPENSCC_DB_PASSWORD', ''),
+        'HOST': os.environ.get('OPENSCC_DB_HOST', 'localhost'),
+        'PORT': os.environ.get('OPENSCC_DB_PORT', '3306'),
+        'OPTIONS': {'charset': 'utf8mb4'},
+    }
+}
+
+
+# ==========================================
+# E-MAIL
+# Sem EMAIL_HOST, os e-mails só aparecem no terminal
+# ==========================================
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST else 'django.core.mail.backends.console.EmailBackend',
+)
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True') == 'True'
+EMAIL_TIMEOUT = 20
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Vestibular Fatec Marília <nao-responda@fatecmarilia.edu.br>')
+
+
+# ==========================================
+# FUNIL DO VESTIBULAR (ODIN)
+# Também podem ser alterados em Admin > Configurações do Funil
+# ==========================================
+# Endereço usado nos links enviados aos candidatos
+ODIN_SITE_URL = os.environ.get('ODIN_SITE_URL', 'http://localhost:8000')
+# Site oficial de inscrição do vestibular
+ODIN_VESTIBULAR_INSCRICAO_URL = os.environ.get('ODIN_VESTIBULAR_INSCRICAO_URL', 'https://www.vestibularfatec.com.br/')
+# Envia as mensagens na hora da mudança de etapa
+ODIN_FUNIL_ENVIO_IMEDIATO = os.environ.get('ODIN_FUNIL_ENVIO_IMEDIATO', 'True') == 'True'
+# Dias após o fim das inscrições até marcar como desistente quem não pagou
+ODIN_FUNIL_DIAS_TOLERANCIA_ENCERRAMENTO = int(os.environ.get('ODIN_FUNIL_DIAS_TOLERANCIA_ENCERRAMENTO', '5'))
+
+# WhatsApp: 'manual', 'meta_fila' (automático pela API da Meta) ou 'console'
+ODIN_WHATSAPP_PROVIDER = os.environ.get('ODIN_WHATSAPP_PROVIDER', 'manual')
+ODIN_WHATSAPP_TOKEN = os.environ.get('ODIN_WHATSAPP_TOKEN', '')
+ODIN_WHATSAPP_PHONE_NUMBER_ID = os.environ.get('ODIN_WHATSAPP_PHONE_NUMBER_ID', '')
+ODIN_WHATSAPP_API_VERSION = os.environ.get('ODIN_WHATSAPP_API_VERSION', 'v21.0')
+ODIN_WHATSAPP_TEMPLATE_LANG = os.environ.get('ODIN_WHATSAPP_TEMPLATE_LANG', 'pt_BR')

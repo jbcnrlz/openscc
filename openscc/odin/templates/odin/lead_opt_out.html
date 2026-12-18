@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>Preferências de Contato | Vestibular Fatec</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+</head>
+<body class="bg-light">
+    <!-- Página pública de descadastro (LGPD) -->
+    <div class="container py-5" style="max-width: 560px;">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4 text-center">
+                {% if not lead %}
+                    <i class="bi bi-link-45deg fs-1 text-muted"></i>
+                    <h5 class="fw-bold mt-2">Link inválido ou expirado</h5>
+                    <p class="text-muted mb-0">Não encontramos o seu cadastro. Se quiser, responda a mensagem que recebeu pedindo o descadastro.</p>
+                {% elif done or lead.opt_out %}
+                    <i class="bi bi-check-circle fs-1 text-success"></i>
+                    <h5 class="fw-bold mt-2">Pronto, {{ lead.name|truncatewords:1 }}</h5>
+                    <p class="text-muted mb-0">Você não receberá mais mensagens automáticas do vestibular da Fatec Marília.</p>
+                {% else %}
+                    <i class="bi bi-envelope-slash fs-1 text-secondary"></i>
+                    <h5 class="fw-bold mt-2">Não quer mais receber nossas mensagens?</h5>
+                    <p class="text-muted">Ao confirmar, deixaremos de enviar e-mails e mensagens de WhatsApp automáticos sobre o vestibular.</p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-dark fw-bold px-4">Confirmar descadastro</button>
+                    </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</body>
+</html>

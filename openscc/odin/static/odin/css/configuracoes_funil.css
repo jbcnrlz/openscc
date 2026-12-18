@@ -1,0 +1,6 @@
+/* Configurações do Funil: campos obrigatórios com o mesmo estilo dos demais */
+.aligned label.required,
+.form-row label.required {
+    font-weight: normal;
+    color: var(--body-quiet-color);
+}
